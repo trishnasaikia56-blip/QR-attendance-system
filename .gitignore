@@ -1,0 +1,40 @@
+# Python caches and local environments
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.coverage
+htmlcov/
+.venv*/
+venv/
+env/
+
+# Local configuration and application state
+.env
+.env.*
+.flaskenv
+instance/
+flask_session/
+.webassets-cache/
+*.db
+*.db-*
+*.sqlite
+*.sqlite-*
+*.sqlite3
+*.sqlite3-*
+static/qrcodes/
+*.log
+
+# Class data, login slips, and packaged copies
+seed_data.json
+students_bca.csv
+Login_IDs_CONFIDENTIAL*
+Individual_student_slips/
+Individual_teacher_slips/
+All_student_slips_to_print.pdf
+*.zip
+
+# Editor and OS files
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

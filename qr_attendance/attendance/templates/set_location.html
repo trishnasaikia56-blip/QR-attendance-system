@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Set classroom location</title>
+  <style>
+    :root { --bg:#f4f6fb; --card:#fff; --text:#1c2333; --muted:#5a6478; --accent:#2a4bb3; --border:#d9deea;
+            --ok:#1e7e4a; --err:#c0392b; }
+    @media (prefers-color-scheme: dark) {
+      :root { --bg:#12151d; --card:#1b2030; --text:#e8ebf3; --muted:#9aa3b8; --accent:#7f9bff; --border:#2c3348;
+              --ok:#6fd49b; --err:#ff8a7a; }
+    }
+    body { margin:0; min-height:100vh; display:flex; align-items:center; justify-content:center;
+           background:var(--bg); color:var(--text); font-family:system-ui,-apple-system,Segoe UI,sans-serif; }
+    main { width:100%; max-width:30rem; margin:1rem; padding:1.5rem; background:var(--card);
+           border:1px solid var(--border); border-radius:12px; box-sizing:border-box; }
+    h1 { font-size:1.25rem; margin:0 0 .25rem; }
+    p { line-height:1.5; margin:.5rem 0; }
+    .sub { color:var(--muted); margin-top:0; }
+    .hint { color:var(--muted); font-size:.85rem; }
+    .msg { padding:.6rem .8rem; border-radius:8px; border:1px solid var(--border); }
+    .msg.error { color:var(--err); border-color:var(--err); }
+    .msg.ok { color:var(--ok); border-color:var(--ok); }
+    button { margin-top:.75rem; padding:.7rem 1.2rem; font-size:1rem; border:0; border-radius:8px;
+             background:var(--accent); color:#fff; cursor:pointer; }
+    #status.error { color:var(--err); }
+  </style>
+</head>
+<body>
+<main>
+  <h1>Set the classroom location</h1>
+  <p class="sub">{{ cls.subject_name }}</p>
+  {% for category, message in get_flashed_messages(with_categories=true) %}
+    <p class="msg {{ category }}">{{ message }}</p>
+  {% endfor %}
+  <p>Stand in the classroom (near the front is fine). Students can mark attendance only when their
+    phone is within <strong>{{ '%.0f'|format(radius) }} m</strong> of this spot.</p>
+  <p id="status" aria-live="polite">Asking this device for its location. Click Allow if it asks.</p>
+  <form id="f" method="post" action="{{ url_for('session_location', session_id=cls.id) }}">
+    <input type="hidden" name="csrf" value="{{ csrf_token }}">
+    <input type="hidden" name="lat">
+    <input type="hidden" name="lon">
+    <input type="hidden" name="accuracy">
+    <button type="button" id="retry" hidden>Try again</button>
+  </form>
+  <p class="hint">Laptops without GPS often give a rough position (over {{ '%.0f'|format(max_accuracy) }} m
+    off) and will be refused. If that happens, log in with your teacher ID on your phone and open this class
+    from the Teacher page. The location you save there is used for the same class on the laptop.</p>
+</main>
+<script src="{{ url_for('static', filename='geo.js') }}"></script>
+<script>
+  var form = document.getElementById("f");
+  var statusEl = document.getElementById("status");
+  var retry = document.getElementById("retry");
+
+  function fail(err) {
+    statusEl.textContent = geoErrorMessage(err);
+    statusEl.className = "error";
+    retry.hidden = false;
+  }
+
+  function run() {
+    retry.hidden = true;
+    statusEl.className = "";
+    statusEl.textContent = "Asking this device for its location. Click Allow if it asks.";
+    if (!window.isSecureContext) { fail(null); return; }
+    getBestPosition({
+      targetAccuracy: 100, timeoutMs: 30000,
+      onUpdate: function (b) {
+        statusEl.textContent = "Getting a precise location (about " + Math.round(b.accuracy) + " m)...";
+      }
+    }).then(function (best) {
+      form.elements.lat.value = best.lat;
+      form.elements.lon.value = best.lon;
+      form.elements.accuracy.value = best.accuracy;
+      statusEl.textContent = "Location found. Saving...";
+      form.submit();
+    }).catch(fail);
+  }
+
+  retry.addEventListener("click", run);
+  run();
+</script>
+</body>
+</html>
