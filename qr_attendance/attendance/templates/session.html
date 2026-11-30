@@ -1,0 +1,71 @@
+{% extends "base.html" %}
+{% block title %}{{ cls.subject_name }} - QR Attendance{% endblock %}
+{% block content %}
+<h1>{{ cls.subject_name }} <span class="muted">{{ cls.date }} &middot; started {{ cls.start_time }}</span></h1>
+
+<div class="grid">
+  <div class="card qr-box">
+    {% if cls.active %}
+      <img id="qr" alt="Attendance QR code" src="{{ url_for('session_qr', session_id=cls.id) }}?t=0">
+      <p class="muted">Students: scan with your phone camera. The code changes every {{ refresh }} seconds.</p>
+      <p class="muted" id="url"></p>
+      <form method="post" action="{{ url_for('end_session', session_id=cls.id) }}"
+            onsubmit="return confirm('End this class? QR codes will stop working.')">
+        <input type="hidden" name="csrf" value="{{ csrf_token }}">
+        <button class="danger">End class</button>
+      </form>
+    {% else %}
+      <h2>Class ended</h2>
+      <p class="muted">Ended at {{ cls.end_time }}. You can still correct attendance below.</p>
+      <a href="{{ url_for('teacher_page') }}">Back to my classes</a>
+    {% endif %}
+  </div>
+
+  <div class="card">
+    <h2>Present: <span id="count">0</span></h2>
+    <div class="table-wrap" style="margin:0"><table>
+      <thead><tr><th>Roll</th><th>Name</th><th>Time</th><th>Type</th></tr></thead>
+      <tbody id="rows"></tbody>
+    </table></div>
+    <form class="inline" method="post" action="{{ url_for('manual', session_id=cls.id) }}">
+      <input type="hidden" name="csrf" value="{{ csrf_token }}">
+      <label>Roll number (manual correction) <input name="roll_no" required></label>
+      <button name="action" value="add">Add</button>
+      <button name="action" value="remove" class="ghost">Remove</button>
+    </form>
+    <p class="muted">Manual changes are saved in an audit log.</p>
+  </div>
+</div>
+
+<script>
+  const liveUrl = {{ url_for('session_live', session_id=cls.id)|tojson }};
+  const qrUrl = {{ url_for('session_qr', session_id=cls.id)|tojson }};
+  const isActive = {{ 'true' if cls.active else 'false' }};
+  let lastUrl = null;
+
+  function cell(text) { const td = document.createElement('td'); td.textContent = text; return td; }
+
+  async function refresh() {
+    try {
+      const r = await fetch(liveUrl, { cache: 'no-store' });
+      if (!r.ok) return;
+      const d = await r.json();
+      document.getElementById('count').textContent = d.count;
+      const tbody = document.getElementById('rows');
+      tbody.replaceChildren();
+      for (const s of d.students) {
+        const tr = document.createElement('tr');
+        tr.append(cell(s.roll_no), cell(s.name), cell(s.scan_time.slice(11)), cell(s.status));
+        tbody.appendChild(tr);
+      }
+      if (d.active && d.url && d.url !== lastUrl) {
+        lastUrl = d.url;
+        document.getElementById('qr').src = qrUrl + '?t=' + Date.now();
+        document.getElementById('url').textContent = d.url;
+      }
+    } catch (e) { /* network hiccup: try again on the next tick */ }
+  }
+  refresh();
+  setInterval(refresh, 3000);
+</script>
+{% endblock %}

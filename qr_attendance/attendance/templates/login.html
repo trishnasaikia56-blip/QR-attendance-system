@@ -1,0 +1,39 @@
+{% extends "base.html" %}
+{% block title %}Login - QR Attendance{% endblock %}
+{% block content %}
+<div class="grid">
+  <form class="card" method="post">
+    <h1>Student / Teacher login</h1>
+    <input type="hidden" name="csrf" value="{{ csrf_token }}">
+    <input type="hidden" name="mode" value="id">
+    <label>Your login ID
+      <input name="access_id" placeholder="XXXX-XXXX-XXXX" autocomplete="off"
+             autocapitalize="characters" autocorrect="off" spellcheck="false" required autofocus
+             style="font-family:monospace;font-size:1.2rem;letter-spacing:.06em">
+    </label>
+    <p class="muted">Type the ID from your ID slip. No username or password is needed.
+      Capitals, hyphens and spaces do not matter.</p>
+    <button>Login</button>
+  </form>
+
+  <form class="card" method="post">
+    <h2>Admin login</h2>
+    <input type="hidden" name="csrf" value="{{ csrf_token }}">
+    <input type="hidden" name="mode" value="admin">
+    <label>Username
+      <input name="username" autocomplete="username" autocapitalize="off" autocorrect="off"
+             spellcheck="false" required>
+    </label>
+    <label>Password
+      <input id="pw" name="password" type="password" autocomplete="current-password"
+             autocapitalize="off" autocorrect="off" spellcheck="false" required>
+    </label>
+    <label style="flex-direction:row;gap:8px;align-items:center">
+      <input type="checkbox" style="width:auto"
+             onclick="document.getElementById('pw').type = this.checked ? 'text' : 'password'">
+      Show password
+    </label>
+    <button class="ghost">Admin login</button>
+  </form>
+</div>
+{% endblock %}

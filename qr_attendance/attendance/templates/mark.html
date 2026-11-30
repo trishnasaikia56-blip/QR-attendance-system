@@ -1,0 +1,10 @@
+{% extends "base.html" %}
+{% block title %}Attendance - QR Attendance{% endblock %}
+{% block content %}
+<div class="result {{ 'ok' if ok else 'bad' }}">
+  <div class="big">{{ '✅' if ok else '⚠️' }}</div>
+  <h1>{{ 'Done!' if ok else 'Not marked' }}</h1>
+  <p>{{ message }}</p>
+  <p><a class="btn" href="{{ url_for('student_page') }}">My attendance</a></p>
+</div>
+{% endblock %}

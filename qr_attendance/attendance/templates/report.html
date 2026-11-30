@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+{% from "macros.html" import downloads %}
+{% block title %}Report - QR Attendance{% endblock %}
+{% block content %}
+<h1>{{ subject.name }} &ndash; attendance report</h1>
+<p class="muted">Semester {{ subject.semester }} &middot; Teacher: {{ subject.teacher_name }} &middot; Classes held: {{ total }}</p>
+
+<div class="card" style="margin-bottom:16px">
+  <p class="muted">Download the report (percentage for every student):</p>
+  <p class="btns">{{ downloads('report', subject_id=subject.id) }}</p>
+  <p class="muted">Download the detailed log (who was marked present in which class):</p>
+  <p class="btns">{{ downloads('report', subject_id=subject.id, view='log') }}</p>
+</div>
+<p><a href="{{ url_for('home') }}">Back</a></p>
+
+<div class="table-wrap"><table>
+  <tr><th>Roll no</th><th>Name</th><th>Attended</th><th>Classes</th><th>%</th><th>Status</th></tr>
+  {% for r in rows %}
+  <tr class="{{ 'shortage' if r.shortage }}">
+    <td>{{ r.roll_no }}</td><td>{{ r.name }}</td><td>{{ r.attended }}</td><td>{{ r.total }}</td>
+    <td>{{ r.percent }}</td><td>{{ 'Shortage (below %s%%)' % limit if r.shortage else 'OK' }}</td>
+  </tr>
+  {% else %}<tr><td colspan="6">No students in this semester.</td></tr>{% endfor %}
+</table></div>
+{% endblock %}

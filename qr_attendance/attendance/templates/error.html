@@ -1,0 +1,8 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="result bad">
+  <h1>{{ code }} &ndash; {{ name }}</h1>
+  <p>{{ description }}</p>
+  <p><a class="btn" href="{{ url_for('home') }}">Go to home</a></p>
+</div>
+{% endblock %}
