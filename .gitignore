@@ -1,14 +1,17 @@
-# Python caches and local environments
+# Python
 __pycache__/
 *.py[cod]
+*.pyo
 .pytest_cache/
 .coverage
 htmlcov/
+
+# Virtual environments
 .venv*/
 venv/
 env/
 
-# Local configuration and application state
+# Local config and app state
 .env
 .env.*
 .flaskenv
@@ -24,7 +27,7 @@ flask_session/
 static/qrcodes/
 *.log
 
-# Class data, login slips, and packaged copies
+# Confidential data
 seed_data.json
 students_bca.csv
 Login_IDs_CONFIDENTIAL*
