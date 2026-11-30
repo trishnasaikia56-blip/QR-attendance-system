@@ -1,6 +1,0 @@
-{# Four download buttons for one export. Use: {{ downloads('report', subject_id=3) }} #}
-{% macro downloads(endpoint) %}
-  {% for code, label in [("pdf", "PDF"), ("docx", "Word"), ("xlsx", "Excel"), ("csv", "CSV")] %}
-    <a class="btn ghost" href="{{ url_for(endpoint, format=code, **kwargs) }}">{{ label }}</a>
-  {% endfor %}
-{% endmacro %}
