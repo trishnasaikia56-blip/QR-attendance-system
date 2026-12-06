@@ -1,0 +1,7 @@
+"$schema" = "https://open-api.netlify.com/netlify.schema.json"
+
+[build]
+  publish = "static"
+
+[build.environment]
+  PYTHON_VERSION = "3.13"
