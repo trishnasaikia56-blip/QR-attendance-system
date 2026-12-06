@@ -79,7 +79,9 @@ Run the production process behind a trusted HTTPS reverse proxy. Forward the ori
 | `CLASSROOM_RADIUS_M` | Maximum teacher-to-student distance, default 100 metres |
 | `MAX_ACCURACY_M` | Maximum reported location uncertainty, default 150 metres |
 | `BIND_HOST`, `PORT` | Waitress listen address and port, default `127.0.0.1:5000` |
-| `TRUSTED_PROXY` | Reverse proxy address trusted by Waitress, default `127.0.0.1` |
+| `TRUSTED_PROXY` | Reverse proxy IP (or `*` behind a PaaS router) trusted by Waitress, default `127.0.0.1` |
+
+A `render.yaml` Blueprint and `Procfile` are included for Python-capable HTTPS hosts with a persistent disk for SQLite. Static-only hosts (such as Netlify) cannot run the Flask WSGI backend or persist `attendance.db`.
 
 Start with `.\.venv\Scripts\python.exe app.py`. Remove the initial-password setting from the deployment after initialization. Use `/healthz` with the configured host for the availability check. Phone camera and location access require HTTPS on a real deployment. Verify both on the institution’s devices before opening access.
 

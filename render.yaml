@@ -1,0 +1,27 @@
+services:
+  - type: web
+    name: college-attendance
+    runtime: python
+    plan: starter
+    buildCommand: pip install -r requirements.txt
+    startCommand: python app.py
+    healthCheckPath: /healthz
+    disk:
+      name: attendance-data
+      mountPath: /var/data
+      sizeGB: 1
+    envVars:
+      - key: TIMEPULSE_ENV
+        value: production
+      - key: BIND_HOST
+        value: 0.0.0.0
+      - key: TRUSTED_PROXY
+        value: "*"
+      - key: DB_PATH
+        value: /var/data/attendance.db
+      - key: SECRET_KEY
+        generateValue: true
+      - key: INITIAL_ADMIN_PASSWORD
+        sync: false
+      - key: PUBLIC_URL
+        sync: false

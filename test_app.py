@@ -329,8 +329,23 @@ class FlowTests(unittest.TestCase):
         token = self.token_for(sid)
         valid = post(self.s1, "/scan", link=f"http://localhost/mark?token={token}")
         self.assertEqual(valid.location, f"/mark?token={token}")
+        with patch.object(A, "PUBLIC_URL", "http://10.18.113.73:5000"):
+            from_lan = post(self.s1, "/scan", link=f"http://10.18.113.73:5000/mark?token={token}")
+            self.assertEqual(from_lan.location, f"/mark?token={token}")
+            from_request_host = post(self.s1, "/scan", link=f"http://localhost/mark?token={token}")
+            self.assertEqual(from_request_host.location, f"/mark?token={token}")
         self.assertEqual(post(self.s1, "/scan", link=f"https://another.example/mark?token={token}").status_code, 400)
         self.assertEqual(self.marked(sid), 0)
+
+    def test_proxy_and_loopback_helpers(self):
+        self.assertEqual(A.parse_trusted_proxy("*"), "*")
+        self.assertEqual(A.parse_trusted_proxy(" 127.0.0.1 "), "127.0.0.1")
+        with self.assertRaises(ValueError):
+            A.parse_trusted_proxy("not-an-ip")
+        self.assertTrue(A.is_loopback_address("127.0.0.1"))
+        self.assertTrue(A.is_loopback_address("::1"))
+        self.assertFalse(A.is_loopback_address("fe80::1%eth0"))
+        self.assertFalse(A.is_loopback_address(None))
 
     def test_everyone_in_a_70_seat_hall_is_accepted(self):
         """About 12 m x 10 m: even the far corner, with the teacher in the opposite corner, is

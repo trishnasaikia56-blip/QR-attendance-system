@@ -166,6 +166,18 @@ def public_base():
     return PUBLIC_URL.rstrip("/") or request.host_url.rstrip("/")
 
 
+def is_loopback_address(raw):
+    try:
+        return ip_address((raw or "").split("%", 1)[0]).is_loopback
+    except ValueError:
+        return False
+
+
+def parse_trusted_proxy(raw):
+    value = (raw or "127.0.0.1").strip()
+    return "*" if value == "*" else str(ip_address(value))
+
+
 def safe_next(target):
     decoded = unquote(target)
     if (not target.startswith("/") or decoded.startswith("//") or "\\" in decoded
@@ -498,7 +510,7 @@ def login():
         if user and len(password) <= 256 and check_password_hash(user["password_hash"], password):
             with write(db):
                 db.execute("DELETE FROM login_limits WHERE scope=?", (key,))
-            if LAN_IP and password == "admin123" and not ip_address(request.remote_addr or "0.0.0.0").is_loopback:
+            if LAN_IP and password == "admin123" and not is_loopback_address(request.remote_addr):
                 flash("Change the default administrator password on localhost before signing in here.", "error")
                 return render_template("login.html"), 403
             return begin_session(user)
@@ -1303,9 +1315,13 @@ def scan():
         token = value
         if not QR_TOKEN.fullmatch(token) and 0 < len(value) <= 512:
             try:
-                link, origin = urlsplit(value), urlsplit(public_base())
-                if ((link.scheme, link.netloc) == (origin.scheme, origin.netloc)
-                        and link.path == url_for("mark")):
+                link = urlsplit(value)
+                allowed_origins = {
+                    (origin.scheme, origin.netloc)
+                    for origin in (urlsplit(public_base()), urlsplit(request.host_url.rstrip("/")))
+                    if origin.scheme and origin.netloc
+                }
+                if (link.scheme, link.netloc) in allowed_origins and link.path == url_for("mark"):
                     tokens = parse_qs(link.query, max_num_fields=8).get("token", [])
                     token = tokens[0] if len(tokens) == 1 else ""
             except ValueError:
@@ -1429,7 +1445,7 @@ def serve_local_https(hosts):
 
 if __name__ == "__main__":
     if PRODUCTION:
-        proxy = str(ip_address(os.environ.get("TRUSTED_PROXY", "127.0.0.1")))
+        proxy = parse_trusted_proxy(os.environ.get("TRUSTED_PROXY", "127.0.0.1"))
         serve(app, host=os.environ.get("BIND_HOST", "127.0.0.1"),
               port=PORT, trusted_proxy=proxy,
               trusted_proxy_headers={"x-forwarded-for", "x-forwarded-proto"}, threads=8)

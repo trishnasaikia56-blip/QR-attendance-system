@@ -27,7 +27,7 @@ function showMarks(students) {
       mark.className = "badge " + tone;
     }
     const time = row.querySelector("[data-roster-time]");
-    const stamp = student?.scan_time.slice(11) || "—";
+    const stamp = student?.scan_time?.slice(11) || "—";
     if (time.textContent !== stamp) time.textContent = stamp;
   }
 }
