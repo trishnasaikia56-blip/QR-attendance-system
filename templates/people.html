@@ -1,0 +1,90 @@
+{% extends "base.html" %}
+{% from "macros.html" import badge, csrf, downloads, icon %}
+{% set page_title = 'People' %}
+{% block content %}
+<header class="page-head"><h1>People</h1>
+  {% if not archived %}<a class="btn" href="#add-student">{{ icon('plus') }} Add student</a>{% endif %}</header>
+<div class="split-grid">
+<section class="panel" aria-labelledby="directory-title">
+  <header class="panel-head"><div><h2 id="directory-title">People directory</h2><p>{{ 'Archived accounts' if archived else 'Active accounts' }}</p></div></header>
+  <form class="filter-bar" method="get">
+    {% if archived %}<input type="hidden" name="archived" value="1">{% endif %}
+    <label>Search people<input name="q" type="search" value="{{ q }}" maxlength="80" placeholder="Name or roll number"></label>
+    <button class="small">Search</button>
+    <a class="btn subtle small" href="{{ url_for('admin_people', archived=None if archived else 1) }}">{{ 'Show active' if archived else 'Show archived' }}</a>
+  </form>
+  <div class="table-wrap" tabindex="0" role="region" aria-labelledby="directory-title">
+    <table><thead><tr><th scope="col">Name</th><th scope="col">Role</th><th scope="col">Enrollment</th><th scope="col">Account actions</th></tr></thead>
+    <tbody>{% for u in users %}<tr>
+      <td><strong>{{ u.name }}</strong>{% if u.roll_no %}<small class="subtext">Roll {{ u.roll_no }}</small>{% endif %}</td>
+      <td>{{ badge(u.role|capitalize) }}</td>
+      <td>{% if u.roll_no %}{{ u.course }} · S{{ u.semester }}
+      {% if not archived %}<small class="subtext">{{ 'Device linked' if u.device_id else 'No linked device' }}</small>{% endif %}{% else %}—{% endif %}</td>
+      <td>
+      {% if u.role != 'admin' %}
+        <details class="row-actions">
+          <summary>Manage<span class="sr-only"> {{ u.name }}</span></summary>
+          <div class="actions">
+            {% if not archived %}
+              <form method="post" action="{{ url_for('admin_regen_id', user_id=u.id) }}" data-confirm="Issue a new login ID and sign this person out?">{{ csrf(csrf_token) }}<button class="subtle small">New ID</button></form>
+              {% if u.device_id %}<form method="post" action="{{ url_for('admin_reset_device',user_id=u.id) }}" data-confirm="Clear the linked device and sign this student out?">{{ csrf(csrf_token) }}<button class="subtle small">Reset device</button></form>{% endif %}
+            {% endif %}
+            <form method="post" action="{{ url_for('admin_delete_user', user_id=u.id) }}" {% if not archived %}data-confirm="Archive this account and revoke its access? Its attendance remains in the records."{% endif %}>{{ csrf(csrf_token) }}
+              <button name="action" value="{{ 'restore' if archived else 'archive' }}" class="small {{ 'subtle' if archived else 'danger' }}">{{ 'Restore' if archived else 'Archive' }}</button></form>
+          </div>
+          {% if u.roll_no and not archived %}
+          <form method="post" action="{{ url_for('admin_enrollment', user_id=u.id) }}" class="form-stack enrollment">{{ csrf(csrf_token) }}
+            <label>Course<input name="course" value="{{ u.course }}" maxlength="30" required></label>
+            <label>Semester<input name="semester" value="{{ u.semester }}" type="number" min="1" max="8" required></label>
+            <button class="subtle small">Update enrollment</button>
+          </form>
+          {% endif %}
+        </details>
+      {% else %}—{% endif %}
+      </td>
+    </tr>{% else %}<tr><td class="empty" colspan="4">No people match this view.</td></tr>{% endfor %}</tbody></table>
+  </div>
+  {% if page > 1 or more %}<nav aria-label="Directory pages" class="panel-body actions">
+    {% if page > 1 %}<a class="btn subtle small" href="{{ url_for('admin_people',q=q, archived=1 if archived else None,page=page-1) }}">Previous</a>{% endif %}
+    <span>Page {{ page }}</span>
+    {% if more %}<a class="btn subtle small" href="{{ url_for('admin_people',q=q, archived=1 if archived else None,page=page+1) }}">Next</a>{% endif %}
+  </nav>{% endif %}
+</section>
+<div>
+  {% if not archived %}
+  <section class="panel" aria-labelledby="add-people">
+    <header class="panel-head"><h2 id="add-people">Add people</h2>{{ icon('people') }}</header>
+    <details class="accordion" id="add-student"><summary>Add one student</summary>
+      <form method="post" action="{{ url_for('admin_add_student') }}" class="form-stack">{{ csrf(csrf_token) }}
+        <label>Full name<input name="name" maxlength="80" required></label><label>Roll number<input name="roll_no" maxlength="20" required></label>
+        <div class="paired"><label>Course<input name="course" maxlength="30" value="BCA" required></label>
+        <label>Semester<input name="semester" type="number" min="1" max="8" value="2" required></label></div>
+        <button>Create student and ID</button>
+      </form></details>
+    <details class="accordion" id="import-students"><summary>Import students from CSV</summary>
+      <form method="post" enctype="multipart/form-data" action="{{ url_for('admin_import_students') }}" class="form-stack">{{ csrf(csrf_token) }}
+        <p class="muted">Upload up to 5,000 rows with <code>name</code> and <code>roll_no</code> columns.</p>
+        <label>CSV file<input type="file" name="file" accept=".csv,text/csv" required></label>
+        <div class="paired"><label>Course<input name="course" maxlength="30" value="BCA" required></label>
+        <label>Semester<input name="semester" type="number" min="1" max="8" value="2" required></label></div>
+        <button>Import and issue IDs</button>
+      </form></details>
+    <details class="accordion" id="add-teacher"><summary>Add teacher</summary>
+      <form method="post" action="{{ url_for('admin_add_teacher') }}" class="form-stack">{{ csrf(csrf_token) }}
+        <label>Full name<input name="name" maxlength="80" required></label><button>Create teacher and ID</button>
+      </form></details>
+  </section>
+  {% endif %}
+  <section class="panel" aria-labelledby="directory-export">
+    <header class="panel-head"><div><h2 id="directory-export">Student roster export</h2><p>All active students</p></div>{{ icon('download') }}</header>
+    <div class="panel-body">{{ downloads('export_students') }}</div>
+  </section>
+  {% if not archived %}
+  <details class="panel accordion"><summary>Replace all student IDs</summary>
+    <form method="post" action="{{ url_for('admin_regen_all') }}" class="form-stack" data-confirm="Replace the login ID of every active student and sign them out?">{{ csrf(csrf_token) }}
+      <p class="muted">Use this when an ID sheet has been exposed. All active students will need a new slip.</p>
+      <button class="danger">Issue new student IDs</button></form></details>
+  {% endif %}
+</div>
+</div>
+{% endblock %}

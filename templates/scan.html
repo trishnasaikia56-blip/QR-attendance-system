@@ -1,29 +1,35 @@
 {% extends "base.html" %}
-{% block title %}Scan - QR Attendance{% endblock %}
+{% from "macros.html" import csrf, icon %}
+{% set page_title = 'Scan QR' %}
+{% block assets %}<script defer src="{{ url_for('static', filename='scan.js') }}"></script>{% endblock %}
 {% block content %}
-<h1>Scan class QR</h1>
-<p class="muted">The in-browser camera only works on HTTPS (or localhost). On plain HTTP, scan with your phone's own camera app instead.</p>
-<div id="reader"></div>
-<p id="msg" class="muted"></p>
-<p><a href="{{ url_for('student_page') }}">Back</a></p>
-
-<script src="https://unpkg.com/html5-qrcode"></script>
-<script>
-  const msg = document.getElementById('msg');
-  if (!window.Html5Qrcode) {
-    msg.textContent = 'Scanner library could not be loaded. Use your phone camera app instead.';
-  } else {
-    const scanner = new Html5Qrcode('reader');
-    scanner.start({ facingMode: 'environment' }, { fps: 10, qrbox: 250 }, (text) => {
-      try {
-        const token = new URL(text).searchParams.get('token');
-        if (!token) { msg.textContent = 'That is not an attendance QR code.'; return; }
-        scanner.stop().finally(() => {
-          // always go to this site's own /mark page, never to a link taken from the QR
-          window.location = {{ url_for('mark')|tojson }} + '?token=' + encodeURIComponent(token);
-        });
-      } catch (e) { msg.textContent = 'That is not an attendance QR code.'; }
-    }).catch(() => { msg.textContent = 'Camera not available. Allow camera access or use your phone camera app.'; });
-  }
-</script>
+<a class="back" href="{{ url_for('student_page') }}">{{ icon('back') }} My attendance</a>
+<header class="page-head"><div><h1>Scan a class QR code</h1>
+  <p>Point your camera at the current code on your teacher’s screen.</p></div></header>
+<div class="paired scan-layout">
+  <section class="panel" aria-labelledby="camera-title">
+    <header class="panel-head"><div><h2 id="camera-title">Camera scanner</h2><p>Use live camera preview or take a photo of the QR code.</p></div>{{ icon('scan') }}</header>
+    <div class="panel-body" id="scanner" data-mark-url="{{ url_for('mark') }}" data-decoder-url="{{ url_for('static', filename='vendor/jsQR.min.js') }}">
+      <div class="camera-stage" id="camera-stage"><span class="scan-target" aria-hidden="true">{{ icon('scan') }}</span><video id="camera" autoplay muted playsinline hidden aria-label="Camera preview"></video></div>
+      <p class="geo-status" id="camera-status" role="status"></p>
+      <input type="file" id="qr-capture" class="sr-only" accept="image/*" capture="environment">
+      <div class="actions scan-actions">
+        <button type="button" id="start-camera" disabled>{{ icon('scan') }} Open camera</button>
+        <button type="button" id="capture-camera" class="subtle" disabled>{{ icon('scan') }} Take QR photo</button>
+        <button type="button" id="stop-camera" class="subtle" hidden>Close camera</button>
+      </div>
+      <p class="muted" id="https-tip" hidden>Live video preview requires HTTPS on a network IP. Start the server with <code>LAN_HTTPS=1</code> for live scanning and GPS, or use <strong>Take QR photo</strong> above.</p>
+      <noscript><p>Use your phone’s camera app to open the class link.</p></noscript>
+    </div>
+  </section>
+  <section class="panel" aria-labelledby="paste-title">
+    <header class="panel-head"><div><h2 id="paste-title">Use a check-in link</h2><p>Open the code with your phone’s Camera app, or paste the link your teacher shares.</p></div>{{ icon('link') }}</header>
+    <form method="post" class="panel-body form-stack">
+      {{ csrf(csrf_token) }}
+      <label>Check-in link<input type="text" name="link" maxlength="512" autocomplete="off" spellcheck="false" required></label>
+      {% if invalid_link %}<p class="error-text" role="alert">Enter a check-in link from this site.</p>{% endif %}
+      <button class="subtle">Open check-in {{ icon('arrow') }}</button>
+    </form>
+  </section>
+</div>
 {% endblock %}

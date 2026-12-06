@@ -25,6 +25,7 @@ flask_session/
 *.sqlite3
 *.sqlite3-*
 static/qrcodes/
+.local_tls/
 *.log
 
 # Confidential data

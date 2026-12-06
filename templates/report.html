@@ -1,25 +1,40 @@
 {% extends "base.html" %}
-{% from "macros.html" import downloads %}
-{% block title %}Report - QR Attendance{% endblock %}
+{% from "macros.html" import badge, downloads, icon, stat %}
+{% set page_title = 'Attendance report' %}
 {% block content %}
-<h1>{{ subject.name }} &ndash; attendance report</h1>
-<p class="muted">Semester {{ subject.semester }} &middot; Teacher: {{ subject.teacher_name }} &middot; Classes held: {{ total }}</p>
-
-<div class="card" style="margin-bottom:16px">
-  <p class="muted">Download the report (percentage for every student):</p>
-  <p class="btns">{{ downloads('report', subject_id=subject.id) }}</p>
-  <p class="muted">Download the detailed log (who was marked present in which class):</p>
-  <p class="btns">{{ downloads('report', subject_id=subject.id, view='log') }}</p>
+<a class="back" href="{{ url_for('admin_subjects') if session.role == 'admin' else url_for('teacher_page') }}">{{ icon('back') }} {{ 'Subjects' if session.role == 'admin' else 'My classes' }}</a>
+<header class="page-head">
+  <div><h1>{{ subject.name }} attendance</h1>
+  <p>{{ subject.course or 'All courses' }} · Semester {{ subject.semester }} · {{ subject.teacher_name }}</p></div>
+</header>
+<div class="stats triple">
+  {{ stat('Classes held', total, 'Completed sessions in range', 'calendar') }}
+  {{ stat('Attendance target', subject.target ~ '%', 'Current subject policy', 'pulse') }}
+  {{ stat('Below target', flagged, 'Within the displayed roster', 'people') }}
 </div>
-<p><a href="{{ url_for('home') }}">Back</a></p>
-
-<div class="table-wrap"><table>
-  <tr><th>Roll no</th><th>Name</th><th>Attended</th><th>Classes</th><th>%</th><th>Status</th></tr>
-  {% for r in rows %}
-  <tr class="{{ 'shortage' if r.shortage }}">
-    <td>{{ r.roll_no }}</td><td>{{ r.name }}</td><td>{{ r.attended }}</td><td>{{ r.total }}</td>
-    <td>{{ r.percent }}</td><td>{{ 'Shortage (below %s%%)' % limit if r.shortage else 'OK' }}</td>
-  </tr>
-  {% else %}<tr><td colspan="6">No students in this semester.</td></tr>{% endfor %}
-</table></div>
+<section class="panel" aria-labelledby="report-roster">
+  <header class="panel-head"><div><h2 id="report-roster">Attendance by student</h2><p>Excused sessions are excluded from each student’s eligible total.</p></div></header>
+  <form class="filter-bar" method="get">
+    <label>Search roster<input name="q" type="search" value="{{ filters.get('q','') }}" maxlength="80" placeholder="Name or roll number"></label>
+    <label>From<input name="start" type="date" value="{{ filters.get('start','') }}"></label>
+    <label>To<input name="end" type="date" value="{{ filters.get('end','') }}"></label>
+    <label class="check"><input name="risk" type="checkbox" value="1" {{ 'checked' if filters.get('risk') == '1' }}> Below target only</label>
+    <button class="small">Apply filters</button><a class="btn subtle small" href="{{ url_for('report',subject_id=subject.id) }}">Reset</a>
+  </form>
+  <div class="table-wrap" tabindex="0" role="region" aria-labelledby="report-roster">
+    <table><thead><tr><th scope="col">Roll</th><th scope="col">Student</th><th scope="col">Attended</th><th scope="col">Eligible</th><th scope="col">Attendance</th><th scope="col">Status</th></tr></thead>
+    <tbody>{% for r in rows %}
+    <tr><td>{{ r.roll_no }}</td><td><strong>{{ r.name }}</strong></td><td>{{ r.attended }}</td><td>{{ r.total }}</td>
+      <td>{{ (r.percent ~ '%') if r.percent is not none else '—' }}</td>
+      <td>{% if r.percent is none %}{{ badge('No eligible sessions') }}{% elif r.shortage %}{{ badge('Below target', 'warn') }}
+        {% if r.needed %}<small class="subtext">Next {{ r.needed }} eligible {{ 'class' if r.needed == 1 else 'classes' }} needed</small>{% endif %}
+        {% else %}{{ badge('On target', 'good') }}{% endif %}</td></tr>
+    {% else %}<tr><td class="empty" colspan="6">No students match these filters.</td></tr>{% endfor %}</tbody>
+    </table>
+  </div>
+</section>
+<div class="paired">
+  <section class="panel"><header class="panel-head"><div><h2>Summary export</h2><p>Attendance totals for the filtered roster</p></div>{{ icon('download') }}</header><div class="panel-body">{{ downloads('report', subject_id=subject.id, **filters) }}</div></section>
+  <section class="panel"><header class="panel-head"><div><h2>Session log export</h2><p>One row per eligible roster member per completed session</p></div>{{ icon('download') }}</header><div class="panel-body">{{ downloads('report', subject_id=subject.id, view='log', **filters) }}</div></section>
+</div>
 {% endblock %}

@@ -9,11 +9,16 @@ import tempfile
 import unittest
 import xml.etree.ElementTree as ET
 import zipfile
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+from threading import Barrier
+from unittest.mock import patch
 
 # Use a throwaway database and no seed file so tests never touch real data.
 _tmp = tempfile.mkdtemp()
 os.environ["DB_PATH"] = os.path.join(_tmp, "test.db")
 os.environ["SEED_FILE"] = os.path.join(_tmp, "no_seed.json")
+os.environ.update(TIMEPULSE_ENV="development", PUBLIC_URL="", LAN_IP="")
 
 try:
     import qrcode  # noqa: F401
@@ -69,7 +74,6 @@ class FlowTests(unittest.TestCase):
         if os.path.exists(A.DB_PATH):
             os.remove(A.DB_PATH)
         A.init_db()
-        A._failed.clear()
         A._sheets.clear()
         A.app.config["TESTING"] = True
         with A.app.app_context():
@@ -188,6 +192,16 @@ class FlowTests(unittest.TestCase):
             login_admin(c, "admin", "wrong")
         self.assertIn(b"Too many failed attempts", login_admin(c, "admin", "admin123").data)
 
+    def test_lan_requires_changing_default_admin_password_locally(self):
+        phone = A.app.test_client()
+        phone.environ_base["REMOTE_ADDR"] = "192.168.1.20"
+        with patch.object(A, "LAN_IP", "192.168.1.10"):
+            self.assertEqual(login_admin(phone).status_code, 403)
+            admin = self.admin()
+            post(admin, "/account/password", current="admin123", new="test-password", again="test-password")
+            self.assertEqual(login_admin(phone, password="test-password").status_code, 302)
+            self.assertEqual(phone.get("/admin").status_code, 200)
+
     def test_ids_are_not_stored_readable(self):
         text = self.dump_db_text().upper()
         for aid in list(self.ids.values()) + [self.teacher_id]:
@@ -227,8 +241,9 @@ class FlowTests(unittest.TestCase):
         self.assertEqual(r.status_code, 200)
         self.assertIn(b"Attendance marked", r.data)
         r = self.scan(self.s1, tok)
-        self.assertEqual(r.status_code, 400)
+        self.assertEqual(r.status_code, 200)
         self.assertIn(b"already marked", r.data)
+        self.assertEqual(self.marked(sid), 1)
 
     def test_invalid_token(self):
         self.start_class()
@@ -292,9 +307,11 @@ class FlowTests(unittest.TestCase):
         self.scan(self.s1, self.token_for(sid))
         live = self.teacher.get(f"/teacher/session/{sid}/live").get_json()
         self.assertEqual(live["count"], 1)
-        post(self.teacher, f"/teacher/session/{sid}/manual", roll_no="BCA503", action="add")
+        post(self.teacher, f"/teacher/session/{sid}/manual", roll_no="BCA503", action="add",
+             reason="Verified in the classroom")
         self.assertEqual(self.teacher.get(f"/teacher/session/{sid}/live").get_json()["count"], 2)
-        post(self.teacher, f"/teacher/session/{sid}/manual", roll_no="BCA503", action="remove")
+        post(self.teacher, f"/teacher/session/{sid}/manual", roll_no="BCA503", action="remove",
+             reason="Corrected roll number")
         with A.app.app_context():
             n = A.get_db().execute("SELECT COUNT(*) FROM audit_log").fetchone()[0]
         self.assertEqual(n, 2)
@@ -305,6 +322,14 @@ class FlowTests(unittest.TestCase):
         page = self.s1.get(f"/mark?token={self.token_for(sid)}")
         self.assertEqual(page.status_code, 200)
         self.assertIn(b'name="lat"', page.data)
+        self.assertEqual(self.marked(sid), 0)
+
+    def test_shared_link_form_validates_and_opens_without_javascript(self):
+        sid = self.start_class()
+        token = self.token_for(sid)
+        valid = post(self.s1, "/scan", link=f"http://localhost/mark?token={token}")
+        self.assertEqual(valid.location, f"/mark?token={token}")
+        self.assertEqual(post(self.s1, "/scan", link=f"https://another.example/mark?token={token}").status_code, 400)
         self.assertEqual(self.marked(sid), 0)
 
     def test_everyone_in_a_70_seat_hall_is_accepted(self):
@@ -427,13 +452,15 @@ class FlowTests(unittest.TestCase):
             if i < 3:
                 self.scan(self.s1, self.token_for(sid))
             if i == 0:
-                post(self.teacher, f"/teacher/session/{sid}/manual", roll_no="BCA502", action="add")
+                post(self.teacher, f"/teacher/session/{sid}/manual", roll_no="BCA502", action="add",
+                     reason="Verified in the classroom")
             self.end_class(sid)
 
     def test_report_percentages(self):
         self.make_attendance()
         with A.app.app_context():
-            _, total, rows = A.build_report(A.get_db(), 1)
+            db = A.get_db()
+            total, rows = A.attendance.subject_report(db, A.find_subject(db, 1), "0001-01-01", "9999-12-31")
         self.assertEqual(total, 4)
         by = {r["roll_no"]: r for r in rows}
         self.assertEqual(by["BCA501"]["percent"], 75.0)
@@ -653,15 +680,194 @@ class FlowTests(unittest.TestCase):
 
     def test_admin_page_and_deleting(self):
         admin = self.admin()
-        page = admin.get("/admin").get_data(as_text=True)
+        page = admin.get("/admin/people").get_data(as_text=True)
         for text in ("Add one student", "Import students from CSV", "Add teacher", "Student 1",
-                     "Teacher One", "Introduction to Computer Graphics"):
+                     "Teacher One"):
             self.assertIn(text, page)
+        self.assertIn(b"Introduction to Computer Graphics", admin.get("/admin/subjects").data)
         with A.app.app_context():
             uid = A.get_db().execute("SELECT user_id FROM students WHERE roll_no='BCA505'").fetchone()[0]
         post(admin, f"/admin/delete_user/{uid}")
-        self.assertNotIn("Student 5", admin.get("/admin").get_data(as_text=True))
+        self.assertNotIn("Student 5", admin.get("/admin/people").get_data(as_text=True))
         self.assertIn(b"not recognised", login_id(A.app.test_client(), self.ids["BCA505"]).data)
+
+    def test_roster_history_survives_midterm_enrollment_and_archiving(self):
+        first = self.start_class()
+        self.assertEqual(self.scan(self.s1, self.token_for(first)).status_code, 200)
+        self.end_class(first)
+        admin = self.admin()
+        with A.app.app_context():
+            db = A.get_db()
+            uid = db.execute("SELECT user_id FROM students WHERE roll_no='BCA501'").fetchone()[0]
+            _, newcomer = A.create_person(db, "student", "New Student", "BCA900", "BCA", 2)
+            db.commit()
+        post(admin, f"/admin/students/{uid}/enrollment", course="BCA", semester=3)
+        second = self.start_class()
+        token = self.token_for(second)
+        self.assertIn(b"not enrolled", self.scan(self.s1, token).data)
+        joined = A.app.test_client()
+        login_id(joined, newcomer)
+        self.assertEqual(self.scan(joined, token).status_code, 200)
+        self.end_class(second)
+        own = self.s1.get("/student/export?format=csv").get_data(as_text=True)
+        self.assertIn("Introduction to Computer Graphics,1,1,100.0,On target", own)
+        post(admin, f"/admin/delete_user/{uid}")
+        self.assertEqual(self.s1.get("/student").status_code, 302)
+        report = self.teacher.get("/report/1?format=csv").get_data(as_text=True)
+        self.assertIn("BCA501,Student 1,1,1,100.0", report)
+        self.assertIn("BCA900,New Student,1,1,100.0", report)
+        post(admin, "/admin/delete_subject/1")
+        self.assertEqual(self.teacher.get("/report/1").status_code, 200)
+        self.assertEqual(post(self.teacher, "/teacher/start/1").status_code, 403)
+
+    def test_live_cancelled_excused_and_late_use_same_rules_in_exports(self):
+        sid = self.start_class()
+        self.assertEqual(self.scan(self.s1, self.token_for(sid)).status_code, 200)
+        self.assertNotIn("100.0", self.s1.get("/student/export?format=csv").get_data(as_text=True))
+        self.assertEqual(post(self.teacher, f"/teacher/session/{sid}/end", action="cancel").status_code, 400)
+        post(self.teacher, f"/teacher/session/{sid}/end", action="cancel", reason="Room unavailable")
+        self.assertEqual(post(self.teacher, f"/teacher/session/{sid}/manual", roll_no="BCA501",
+                              action="late", reason="Verified").status_code, 409)
+        sid = self.start_class()
+        for roll, action in (("BCA501", "late"), ("BCA502", "excused"), ("BCA503", "absent")):
+            for _ in range(2):
+                self.assertEqual(post(self.teacher, f"/teacher/session/{sid}/manual", roll_no=roll,
+                                      action=action, reason="Attendance reviewed").status_code, 302)
+        self.assertEqual(self.teacher.get(f"/teacher/session/{sid}/live").json["count"], 1)
+        self.end_class(sid)
+        report = self.teacher.get("/report/1?format=csv").get_data(as_text=True)
+        self.assertIn("BCA501,Student 1,1,1,100.0,On target", report)
+        self.assertIn("BCA502,Student 2,0,0,,No eligible sessions", report)
+        self.assertIn("BCA503,Student 3,0,1,0.0,Shortage", report)
+        log = self.teacher.get("/report/1?format=csv&view=log&q=BCA502").get_data(as_text=True)
+        self.assertIn("BCA502,Student 2,Excused", log)
+        self.assertNotIn("BCA501", log)
+        with A.app.app_context():
+            events = A.get_db().execute("SELECT action, reason FROM audit_log ORDER BY id").fetchall()
+            self.assertEqual([r["action"] for r in events],
+                             ["cancel_session", "manual_late", "manual_excused", "manual_absent"])
+            self.assertEqual(events[0]["reason"], "Room unavailable")
+
+    def test_concurrent_starts_converge_and_delayed_retry_is_idempotent(self):
+        keys = ["1" * 32, "2" * 32]
+        barrier = Barrier(2)
+
+        def start(key):
+            client = A.app.test_client()
+            login_id(client, self.teacher_id)
+            csrf = csrf_of(client)
+            barrier.wait(timeout=5)
+            response = client.post("/teacher/start/1", data={"request_id": key, "csrf": csrf})
+            return response.status_code, response.location
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            results = list(pool.map(start, keys))
+        self.assertEqual(results, [(302, "/teacher/session/1")] * 2)
+        self.end_class(1)
+        for key in keys:
+            self.assertEqual(post(self.teacher, "/teacher/start/1", request_id=key).location,
+                             "/teacher/session/1")
+        with A.app.app_context():
+            db = A.get_db()
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM sessions").fetchone()[0], 1)
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM session_roster").fetchone()[0], 5)
+
+    def test_concurrent_duplicate_scan_and_device_binding(self):
+        sid = self.start_class()
+        token = self.token_for(sid)
+        barrier = Barrier(2)
+
+        def mark(_):
+            client = A.app.test_client()
+            login_id(client, self.ids["BCA501"])
+            client.get("/student")
+            with client.session_transaction() as state:
+                csrf = state["csrf"]
+            barrier.wait(timeout=5)
+            lat, lon = spot()
+            response = client.post("/mark", data={"csrf": csrf, "token": token, "lat": lat,
+                                                  "lon": lon, "accuracy": 8})
+            return response.status_code, response.data, client.get_cookie("did").value
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            results = sorted(pool.map(mark, range(2)))
+        self.assertEqual([entry[0] for entry in results], [200, 400])
+        self.assertIn(b"different device", results[1][1])
+        self.assertEqual(self.marked(sid), 1)
+        with A.app.app_context():
+            device = A.get_db().execute("SELECT device_id FROM students WHERE roll_no='BCA501'").fetchone()[0]
+        self.assertEqual(device, results[0][2])
+
+    def test_database_rejects_out_of_roster_and_invalid_status(self):
+        sid = self.start_class()
+        with A.app.app_context():
+            db = A.get_db()
+            uid, _ = A.create_person(db, "student", "New Student", "901", "BCA", 2)
+            with self.assertRaises(sqlite3.IntegrityError):
+                db.execute("INSERT INTO attendance(session_id,student_id,scan_time) VALUES (?,?,?)",
+                           (sid, uid, A.ts(A.now())))
+            enrolled = db.execute("SELECT student_id FROM session_roster WHERE session_id=?", (sid,)).fetchone()[0]
+            with self.assertRaises(sqlite3.IntegrityError):
+                db.execute("INSERT INTO attendance(session_id,student_id,scan_time,status) VALUES (?,?,?,'unknown')",
+                           (sid, enrolled, A.ts(A.now())))
+            self.assertEqual(db.execute("PRAGMA integrity_check").fetchone()[0], "ok")
+            self.assertEqual(db.execute("PRAGMA foreign_key_check").fetchall(), [])
+
+    def test_teacher_exports_only_assigned_courses_and_semesters(self):
+        with A.app.app_context():
+            db = A.get_db()
+            db.execute("UPDATE subjects SET course='BCA' WHERE id=1")
+            A.create_person(db, "student", "Other Course", "BA501", "BA", 2)
+            A.create_person(db, "student", "Other Semester", "BCA101", "BCA", 1)
+            db.commit()
+        own = self.teacher.get("/export/students?format=csv").get_data(as_text=True)
+        self.assertIn("BCA501", own)
+        self.assertNotIn("BA501", own)
+        self.assertNotIn("BCA101", own)
+        full = self.admin().get("/export/students?format=csv").get_data(as_text=True)
+        self.assertIn("BA501", full)
+
+    def test_logout_and_id_rotation_revoke_live_sessions(self):
+        session_name = A.app.config["SESSION_COOKIE_NAME"]
+        cookie = self.s1.get_cookie(session_name).value
+        self.assertEqual(self.s1.get("/logout").status_code, 405)
+        self.assertEqual(self.s1.post("/logout").status_code, 400)
+        self.assertEqual(post(self.s1, "/logout").status_code, 302)
+        self.s1.set_cookie(session_name, cookie)
+        self.assertEqual(self.s1.get("/student").status_code, 302)
+
+        login_id(self.s1, self.ids["BCA501"])
+        with A.app.app_context():
+            uid = A.get_db().execute("SELECT user_id FROM students WHERE roll_no='BCA501'").fetchone()[0]
+        admin = self.admin()
+        sheet = post(admin, f"/admin/regen_id/{uid}").location
+        self.assertEqual(self.s1.get("/student").status_code, 302)
+        self.assertEqual(self.admin().get(sheet).status_code, 410)
+        self.assertEqual(admin.get(sheet).status_code, 200)
+
+    def test_validated_dates_response_headers_and_threshold_math(self):
+        self.assertEqual(self.teacher.get("/report/1?start=2026-01-31&end=2025-01-01").status_code, 400)
+        response = self.teacher.get("/teacher")
+        self.assertEqual(response.headers["Cache-Control"], "no-store")
+        self.assertIn("frame-ancestors 'none'", response.headers["Content-Security-Policy"])
+        self.assertEqual(response.headers["Referrer-Policy"], "no-referrer")
+        self.assertEqual(A.attendance.metrics(2, 3, 75)["needed"], 1)
+        self.assertIsNone(A.attendance.metrics(2, 3, 100)["needed"])
+        self.assertIsNone(A.attendance.metrics(0, 0, 75)["percent"])
+        self.assertFalse(A.attendance.metrics(3, 4, 75)["shortage"])
+        self.assertTrue(A.attendance.metrics(7499, 10000, 75)["shortage"])
+        self.assertEqual(exports.guard(" \t=1+1"), "' \t=1+1")
+
+    def test_untrusted_hosts_are_rejected_before_rendering_or_csrf(self):
+        configured = A.app.config["TRUSTED_HOSTS"]
+        self.addCleanup(A.app.config.update, TRUSTED_HOSTS=configured)
+        A.app.config["TRUSTED_HOSTS"] = ["attendance.example.test"]
+        client = A.app.test_client()
+        for method in ("GET", "POST"):
+            response = client.open("/login", method=method, base_url="https://other.example.test")
+            self.assertEqual(response.status_code, 400)
+            self.assertEqual(response.get_data(as_text=True), "Invalid request host.")
+        self.assertEqual(client.get("/healthz", base_url="https://attendance.example.test").json, {"status": "ok"})
 
 
 class SetupTests(unittest.TestCase):
@@ -733,6 +939,56 @@ class SetupTests(unittest.TestCase):
         self.assertIn("distance_m", att)
         self.run_init(old, os.path.join(_tmp, "none.json"))  # running it twice is harmless
 
+    def test_legacy_marks_migrate_and_online_backup_remains_restorable(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "legacy.db"
+            with sqlite3.connect(path) as legacy:
+                legacy.executescript(Path(A.BASE_DIR, "schema.sql").read_text(encoding="utf-8"))
+                for uid, role in ((1, "admin"), (2, "teacher"), (3, "student")):
+                    legacy.execute("INSERT INTO users(id,name,username,password_hash,role) VALUES (?,?,?,?,?)",
+                                   (uid, role, role, "!", role))
+                legacy.execute("INSERT INTO students(user_id,roll_no,course,semester) VALUES (3,'001','BCA',3)")
+                legacy.execute("INSERT INTO subjects(id,name,teacher_id,semester) VALUES (1,'Class',2,2)")
+                legacy.execute("INSERT INTO sessions(id,subject_id,date,start_time,active) VALUES (1,1,'2024-02-05','09:00',0)")
+                legacy.execute("INSERT INTO attendance(session_id,student_id,scan_time) VALUES (1,3,'2024-02-05 09:01:00')")
+            legacy.close()
+            self.run_init(path, os.path.join(folder, "none.json"))
+            with A.connect(path) as migrated:
+                self.assertEqual(migrated.execute("SELECT student_id FROM session_roster").fetchone()[0], 3)
+                self.assertEqual(migrated.execute("SELECT COUNT(*) FROM attendance").fetchone()[0], 1)
+                self.assertEqual(migrated.execute("PRAGMA foreign_key_check").fetchall(), [])
+            migrated.close()
+            with sqlite3.connect(str(path) + ".pre-timepulse.sqlite3") as previous:
+                self.assertEqual(previous.execute("PRAGMA user_version").fetchone()[0], 0)
+                self.assertEqual(previous.execute("SELECT COUNT(*) FROM attendance").fetchone()[0], 1)
+                self.assertIsNone(previous.execute("SELECT 1 FROM sqlite_master WHERE name='session_roster'").fetchone())
+            previous.close()
+            destination = Path(folder) / "post-migration.sqlite"
+            A.backup(path, destination)
+            with self.assertRaises(FileExistsError):
+                A.backup(path, destination)
+
+    def test_failed_upgrade_rolls_back_schema_and_retains_original_data(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "legacy.db"
+            db = sqlite3.connect(path)
+            with db:
+                db.executescript(Path(A.BASE_DIR, "schema.sql").read_text(encoding="utf-8"))
+                db.executemany("INSERT INTO users(name,username,password_hash,role,access_hash) VALUES (?,?,?,?,?)",
+                               [(name, name, "!", "teacher", "duplicate") for name in ("One", "Two")])
+            db.close()
+            with self.assertRaises(sqlite3.IntegrityError):
+                self.run_init(path, Path(folder) / "absent.json")
+            db = sqlite3.connect(path)
+            try:
+                self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0], 0)
+                self.assertEqual(db.execute("SELECT COUNT(*) FROM users").fetchone()[0], 2)
+                self.assertIsNone(db.execute("SELECT 1 FROM sqlite_master WHERE name='session_roster'").fetchone())
+                self.assertNotIn("auth_version", {r[1] for r in db.execute("PRAGMA table_info(users)")})
+            finally:
+                db.close()
+            self.assertTrue(Path(str(path) + ".pre-timepulse.sqlite3").is_file())
+
     def read_private_seed(self):
         if not os.path.isfile(self.private_seed_path):
             self.skipTest("No private class seed file")
@@ -762,6 +1018,21 @@ class SetupTests(unittest.TestCase):
                 "SELECT u.name, s.name FROM subjects s JOIN users u ON u.id = s.teacher_id"
             ).fetchall()
             self.assertCountEqual(subjects, [(t["name"], t["subject"]) for t in data["teachers"]])
+
+    def test_local_tls_generates_and_reuses_certificate(self):
+        import ssl
+        import local_tls
+
+        with tempfile.TemporaryDirectory() as folder:
+            cert1, key1 = local_tls.ensure_local_cert(folder, "192.168.1.25")
+            ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+            ctx.load_cert_chain(cert1, key1)
+            mtime = os.path.getmtime(cert1)
+            cert2, _ = local_tls.ensure_local_cert(folder, "192.168.1.25")
+            self.assertEqual(cert1, cert2)
+            self.assertEqual(os.path.getmtime(cert2), mtime)
+            cert3, key3 = local_tls.ensure_local_cert(folder, "192.168.1.26")
+            ctx.load_cert_chain(cert3, key3)
 
 
 if __name__ == "__main__":

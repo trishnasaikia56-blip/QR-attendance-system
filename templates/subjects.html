@@ -1,0 +1,41 @@
+{% extends "base.html" %}
+{% from "macros.html" import csrf, icon %}
+{% set page_title = 'Subjects' %}
+{% block content %}
+<header class="page-head"><h1>Subjects</h1>
+  {% if not archived %}<a class="btn" href="#add-subject">{{ icon('plus') }} Add subject</a>{% endif %}</header>
+<div class="split-grid">
+<section class="panel" aria-labelledby="catalog">
+  <header class="panel-head"><div><h2 id="catalog">{{ 'Archived subjects' if archived else 'Subject catalog' }}</h2><p>{{ subjects|length }} {{ 'subject' if subjects|length == 1 else 'subjects' }}</p></div>
+    <a class="btn subtle small" href="{{ url_for('admin_subjects', archived=None if archived else 1) }}">{{ 'Show active' if archived else 'Show archived' }}</a></header>
+  <div class="table-wrap" tabindex="0" role="region" aria-labelledby="catalog">
+    <table><thead><tr><th scope="col">Subject</th><th scope="col">Teacher</th><th scope="col">Target</th><th scope="col">Actions</th></tr></thead>
+    <tbody>{% for s in subjects %}<tr>
+     <td><strong>{{ s.name }}</strong><small class="subtext">{{ s.course or 'All courses' }} · Semester {{ s.semester }}</small></td><td>{{ s.teacher_name }}</td><td>{{ s.target }}%</td>
+     <td><a class="table-link" href="{{ url_for('report',subject_id=s.id) }}">Report <span aria-hidden="true">↗</span></a>
+       <details class="row-actions">
+         <summary>Manage<span class="sr-only"> {{ s.name }}</span></summary>
+         {% if not archived %}<form method="post" action="{{ url_for('admin_subject_target',subject_id=s.id) }}" class="form-stack">{{ csrf(csrf_token) }}
+           <label>Attendance target (%)<input type="number" name="target" value="{{ s.target }}" min="1" max="100" required></label><button class="subtle small">Save target</button></form>{% endif %}
+         <form method="post" action="{{ url_for('admin_delete_subject',subject_id=s.id) }}" {% if not archived %}data-confirm="Archive this subject? Its attendance records remain available."{% endif %}>{{ csrf(csrf_token) }}
+           <button name="action" value="{{ 'restore' if archived else 'archive' }}" class="small {{ 'subtle' if archived else 'danger' }}">{{ 'Restore subject' if archived else 'Archive subject' }}</button></form>
+       </details>
+     </td></tr>
+    {% else %}<tr><td class="empty" colspan="4">No {{ 'archived' if archived else 'active' }} subjects.</td></tr>{% endfor %}</tbody></table>
+  </div>
+</section>
+{% if not archived %}
+<section class="panel" id="add-subject" aria-labelledby="add-subject-title">
+  <header class="panel-head"><h2 id="add-subject-title">Add a subject</h2>{{ icon('book') }}</header>
+  {% if teachers %}<form method="post" action="{{ url_for('admin_add_subject') }}" class="panel-body form-stack">{{ csrf(csrf_token) }}
+    <label>Subject name<input name="name" maxlength="80" required></label>
+    <label>Teacher<select name="teacher_id" required>{% for t in teachers %}<option value="{{ t.id }}">{{ t.name }}</option>{% endfor %}</select></label>
+    <label>Course <small>Leave blank to include all courses in the semester.</small><input name="course" maxlength="30" placeholder="All courses"></label>
+    <div class="paired"><label>Semester<input name="semester" type="number" min="1" max="8" value="2" required></label>
+    <label>Target (%)<input name="target" type="number" min="1" max="100" value="75" required></label></div>
+    <button>Add subject</button>
+  </form>{% else %}<div class="panel-body"><p class="muted">Add a teacher before creating a subject.</p><a class="btn subtle" href="{{ url_for('admin_people') }}#add-teacher">Add teacher</a></div>{% endif %}
+</section>
+{% endif %}
+</div>
+{% endblock %}

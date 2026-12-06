@@ -1,39 +1,45 @@
 {% extends "base.html" %}
-{% from "macros.html" import downloads %}
-{% block title %}My attendance - QR Attendance{% endblock %}
+{% from "macros.html" import badge, downloads, icon, stat %}
+{% set page_title = 'My attendance' %}
 {% block content %}
-<h1>My attendance</h1>
-<p class="muted">Roll no {{ stu.roll_no }} &middot; {{ stu.course }} &middot; Semester {{ stu.semester }}</p>
-
-<p><a class="btn" href="{{ url_for('scan') }}">Scan QR in browser</a></p>
-<p class="muted">Tip: you can also just point your phone's normal camera app at the teacher's QR code.</p>
-<p class="muted">Download my record:</p>
-<p class="btns">{{ downloads('student_export') }}</p>
-
-<div class="table-wrap"><table>
-  <tr><th>Subject</th><th>Attended</th><th>Classes held</th><th>Percentage</th></tr>
-  {% for d in data %}
-  <tr class="{{ 'shortage' if d.shortage }}">
-    <td>{{ d.name }}</td><td>{{ d.attended }}</td><td>{{ d.total }}</td>
-    <td>{{ d.percent }}%{% if d.shortage %} &mdash; below {{ limit }}%{% endif %}</td>
-  </tr>
-  {% else %}<tr><td colspan="4">No subjects for your semester yet.</td></tr>{% endfor %}
-</table></div>
-
-{% if data %}
-<div class="card"><canvas id="chart" height="140" aria-label="Attendance percentage per subject"></canvas></div>
-<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
-<script>
-  const data = {{ data|tojson }};
-  if (window.Chart) {
-    new Chart(document.getElementById('chart'), {
-      type: 'bar',
-      data: { labels: data.map(d => d.name),
-              datasets: [{ label: 'Attendance %', data: data.map(d => d.percent),
-                           backgroundColor: data.map(d => d.shortage ? '#b91c1c' : '#2f5bea') }] },
-      options: { scales: { y: { min: 0, max: 100 } }, plugins: { legend: { display: false } } }
-    });
-  }
-</script>
-{% endif %}
+<header class="page-head">
+  <div><h1>My attendance</h1>
+  <p>{{ stu.course }} · Semester {{ stu.semester }} · Roll {{ stu.roll_no }}</p></div>
+  <a class="btn" href="{{ url_for('scan') }}">{{ icon('scan') }} Scan class QR</a>
+</header>
+<div class="stats triple">
+  {{ stat('Overall attendance', (counts.percent ~ '%') if counts.percent is not none else '—', 'Across completed sessions', 'pulse') }}
+  {{ stat('Classes attended', counts.attended, counts.total ~ ' eligible sessions', 'calendar') }}
+  {{ stat('Below target', flagged, 'Subjects needing attention', 'book') }}
+</div>
+<div class="student-grid">
+  <section class="panel" aria-labelledby="subject-breakdown">
+    <header class="panel-head"><div><h2 id="subject-breakdown">Subject breakdown</h2><p>Attendance against each subject’s target</p></div></header>
+    {% for d in data %}
+    <div class="breakdown">
+      <div class="breakdown-head"><strong>{{ d.name }}</strong><strong>{{ (d.percent ~ '%') if d.percent is not none else '—' }}</strong></div>
+      {% if d.percent is not none %}<progress max="100" value="{{ d.percent }}" class="{{ 'at-risk' if d.shortage }}" aria-label="{{ d.name }} attendance">{{ d.percent }}%</progress>{% endif %}
+      <div class="breakdown-foot"><span>{{ d.attended }} / {{ d.total }} eligible · Target {{ d.target }}%</span>
+        {% if d.needed %}<span class="risk-text">Attend the next {{ d.needed }} eligible {{ 'class' if d.needed == 1 else 'classes' }} to reach target.</span>
+        {% elif d.shortage %}<span class="risk-text">A future class can’t restore a 100% target.</span>
+        {% elif d.percent is none %}<span>Awaiting completed sessions</span>
+        {% else %}{{ badge('On target', 'good') }}{% endif %}
+      </div>
+    </div>
+    {% else %}<p class="empty">Your subjects will appear when your enrollment is set up.</p>{% endfor %}
+  </section>
+  <div>
+    <section class="panel" aria-labelledby="student-download">
+      <header class="panel-head"><div><h2 id="student-download">Download my record</h2><p>Attendance totals by subject</p></div>{{ icon('download') }}</header>
+      <div class="panel-body">{{ downloads('student_export') }}</div>
+    </section>
+    <section class="panel" aria-labelledby="student-history">
+      <header class="panel-head"><h2 id="student-history">Recent activity</h2>{{ icon('history') }}</header>
+      {% for r in history %}
+        <div class="activity-row"><div><strong>{{ r.name }}</strong><small>{{ r.date }} · {{ r.start_time[:5] }}</small></div>
+        {{ badge(status_labels.get(r.status, r.status), 'good' if r.status in ('present','manual','late') else 'neutral') if r.status else badge('Pending' if r.active else 'Absent', 'neutral' if r.active else 'warn') }}</div>
+      {% else %}<p class="empty">No attendance activity yet.</p>{% endfor %}
+    </section>
+  </div>
+</div>
 {% endblock %}

@@ -1,18 +1,10 @@
-# QR Code Based Attendance System
+# College Attendance
 
-Flask + SQLite web app. A teacher starts a class and shows a QR code that changes every 20 seconds.
-Students scan it with their phone and attendance is recorded after several checks, including
-a check that the student is **in the same classroom** as the teacher (GPS distance). Teacher and
-students can use their own networks (mobile data or any Wi-Fi); they do not need the same Wi-Fi.
+College Attendance is a Flask and SQLite app for one educational institution. Administrators manage people, cohorts and reports. Teachers take attendance through a rotating QR code or the manual roster. Students check in and view their own attendance.
 
-**Logins**
-- **Students and teachers** log in with a personal **login ID** from their ID slip (like `XXXX-XXXX-XXXX`).
-  No username and no password.
-- **Admin** logs in with a username and password (`admin` / `admin123` at first. Change it, see below).
+## Run locally on Windows
 
-## Run it on Windows
-
-Install Python and open PowerShell in the repository root:
+From the project directory in PowerShell:
 
 ```powershell
 python -m venv .venv
@@ -20,129 +12,108 @@ python -m venv .venv
 .\.venv\Scripts\python.exe app.py
 ```
 
-Open http://127.0.0.1:5000. The app creates a local SQLite database on first run.
-Sign in as admin, change the initial password, and use the admin page to add teachers,
-subjects, and students. If you have a private `seed_data.json`, place it beside `app.py`
-before creating a new database. Keep any existing database to retain attendance records.
+Open [http://127.0.0.1:5000](http://127.0.0.1:5000). A fresh development database starts with username `admin` and password `admin123`. Under **People**, add a teacher and students or upload a UTF-8 CSV with `name` and `roll_no` columns. Assign the teacher a subject with the matching semester and course. Issue one private login slip to each person. A development restart signs users out unless you supply a persistent `SECRET_KEY`.
 
-Run the tests with `.\.venv\Scripts\python.exe test_app.py`.
+The optional private `seed_data.json` is read when a database is first created. Keep real seeds, login slips, and databases outside source control. A subject with a blank course includes all courses in its semester. The semester and course on a student's account apply to future sessions.
 
-## Open the app on a phone hotspot
+## Open the app on a phone over Wi-Fi
 
-1. Enable the phone's hotspot and connect the Windows laptop to it.
-2. Run `ipconfig` on the laptop and find the **IPv4 Address** under its Wi-Fi adapter.
-3. In PowerShell, set the address for QR links and start the app. Replace the example
-   address with the laptop's Wi-Fi IPv4 address.
+Connect both devices to the same Wi-Fi. In PowerShell, run `ipconfig` to find the computer's Wi-Fi IPv4 address, then stop the current server and restart it with that address in `LAN_IP`:
 
 ```powershell
-$env:PUBLIC_URL = "http://192.168.43.25:5000"
+$env:LAN_IP = "192.168.1.25"
 .\.venv\Scripts\python.exe app.py
 ```
 
-Open that URL on the phone. If the connection times out, check that the laptop is still
-connected to the hotspot and that Windows Firewall allows inbound TCP port 5000.
-The GPS attendance check requires trusted HTTPS.
+The app listens on localhost and the selected Wi-Fi address. Open `http://192.168.1.25:5000` on the phone, replacing the example IP with your own. Check-in links and login slips use the Wi-Fi address by default. If Windows Firewall blocks incoming connections, allow TCP port 5000 for this Wi-Fi network.
 
-## Give out the login IDs
+Change the default administrator password from localhost before signing in as administrator from another device. Over plain `http://`, mobile browsers allow **Take QR photo** on `/scan` to open the phone camera and decode QR codes, while live continuous video preview and GPS check-in require HTTPS. To enable local HTTPS on the Wi-Fi IP (so live camera scanning and GPS work directly on the phone after accepting the local certificate warning once):
 
-The admin can download ID slips after adding teachers or students. **Send each person
-only their own slip.** Anyone with a person's ID can sign in as that person.
-
-The app stores only a scrambled copy of each ID, so it cannot show them again.
-If an ID is lost or leaks: log in as admin and click **New ID** next to that person
-(or **New IDs for all students**). You get a new sheet to print or download, and the old ID stops working.
-
-## Demo with your phone (needs an https address)
-
-Phones only give out their location on **https** pages, so `http://192.168...` will not work for
-the classroom check. Phones on mobile data also cannot reach your laptop's local address. Use a free
-tunnel that gives your laptop a public https address, for example Cloudflare Tunnel
-(`cloudflared tunnel --url http://localhost:5000`) or ngrok (`ngrok http 5000`).
-
-1. Start the app: `python app.py`. In a second terminal start the tunnel and copy the
-   `https://....` address it prints.
-2. Stop the app, then in PowerShell: `$env:PUBLIC_URL="https://THE-ADDRESS"` and `python app.py` again.
-3. Laptop: open that https address, log in with a **teacher's ID**, click **Start class**.
-   The browser asks for location: click **Allow**. The page saves the classroom position and then
-   shows the QR. (A laptop without GPS often gives a rough position and is refused. In that case log in
-   as the teacher on your **phone**, open the class there once to save the position, then use the laptop.)
-4. Phone (any network): scan the QR with the normal camera app, open the link, type the
-   **student's ID** when asked, tap **Allow** for location. You will see "Attendance marked".
-5. To see a rejection, scan from beyond the configured classroom radius. The app shows
-   "You are not in the classroom".
-
-For real use, host the app on any service that gives an https address (PythonAnywhere, Render, a
-college server with a certificate) and set `PUBLIC_URL` to it.
-
-## Downloads (PDF, Word, Excel, CSV)
-
-- **Attendance report** for a subject (percentage for every student) and a **detailed log**
-  (who was present in which class): open **Attendance report** on the teacher page or in Admin.
-- **Student list**: on the teacher page and the admin page.
-- **Students** can download their own attendance record from their page.
-- **ID sheets** (admin only) can be downloaded right after IDs are made.
-
-## Admin tasks
-
-- **Add one student / Import students from CSV**: the CSV needs the columns `name` and `roll_no`.
-  Other columns (like phone numbers) are ignored and never saved.
-- **Add teacher**, **Add subject**, **Reset device** (if a student changes phone), **Delete**.
-- **Change admin password**: link at the bottom of the admin page.
-
-## Set the class semester
-
-Students and subjects only match when their semester numbers match. Set the semester in
-Admin when adding students and subjects. For a fresh database created from a private
-seed file, set `semester` in the seed file before starting the app.
-
-## How the checks work (for your report and viva)
-
-When a student scans, the server checks in this order:
-1. The token exists
-2. The token has not expired (valid 60 s, a new one is issued every 20 s)
-3. The class session is still active
-4. The student is enrolled in that subject's semester
-5. The student is in the classroom: the phone's GPS position must be within `CLASSROOM_RADIUS_M`
-   (100 m by default) of the position the teacher saved when starting the class. The reported
-   accuracy must be within `MAX_ACCURACY_M` (150 m by default)
-6. The device matches the one bound to the student on first scan
-7. Attendance is not already marked (UNIQUE constraint on session + student)
-
-Each attendance row stores the measured distance in metres. The app does not store
-the student's coordinates. Set `CLASSROOM_RADIUS_M` to suit the room size and the
-quality of indoor GPS readings.
-
-**Honest limits (good to mention in your viva):** GPS cannot tell two neighbouring rooms apart
-precisely, and a student can fake GPS with a mock-location app or a rooted phone. The check stops the
-common cheat (sending a photo of the QR to a friend who is elsewhere). Together with the 20-second QR,
-the one-phone-per-student binding and the teacher's manual review it makes cheating much harder, but it
-is not impossible.
-
-Security points: location is checked on the server; IDs are random (12 characters, about 60 bits) and stored only as SHA-256 hashes;
-wrong IDs are limited per network; the admin password is hashed; CSRF token on every form;
-role-based access; teachers can only open their own classes; downloads protect against spreadsheet
-formula injection; manual attendance changes go to an audit log.
-
-## Optional settings (environment variables)
-
-| Variable            | Meaning                                                         |
-|---------------------|-----------------------------------------------------------------|
-| `PUBLIC_URL`        | Address phones use to reach the app and open QR links           |
-| `CLASSROOM_RADIUS_M`| Allowed distance from the teacher in metres (default 100)       |
-| `MAX_ACCURACY_M`    | Maximum reported GPS uncertainty in metres (default 150)        |
-| `SECRET_KEY`        | Set a long random value for any real use                         |
-| `DB_PATH`           | Location of the database file                                    |
-| `SEED_FILE`         | Optional private class data used to initialize a new database    |
-
-## Project structure
-
+```powershell
+$env:LAN_IP = "192.168.1.25"
+$env:LAN_HTTPS = "1"
+.\.venv\Scripts\python.exe app.py
 ```
-app.py              routes and logic
-exports.py          PDF / Word / Excel / CSV file makers (no extra libraries)
-schema.sql          database tables
-templates/          HTML pages
-static/style.css    styling
-static/geo.js       GPS location helper for the phone
-test_app.py         automated tests
-requirements.txt    Flask, qrcode[pil]
+
+Then open `https://192.168.1.25:5000` on your phone.
+
+## Attendance rules
+
+- Starting a session records the eligible roster as it stands at that moment. Starting the same subject twice concurrently opens the same live session. Multiple distinct sessions can take place on the same day.
+- A teacher can start manually or set a classroom position. A new QR code is issued about every 20 seconds while the session display is open. Each code can accept a new check-in for up to 60 seconds.
+- The student signs in, chooses to share their location, and checks in. The server validates enrollment, session state, GPS accuracy, distance, and device binding. It saves the measured distance. It stores the teacher’s classroom location once per session.
+- The first scanned mark links the student’s browser to their account. Administrators can reset the link and revoke existing sign-ins. A repeated check-in from the linked device returns the original success without creating a second mark.
+- Finishing the class includes it in reports. Present and late count as attended. A completed session without a mark counts as absent. Excused sessions are exempt for that student. Live and cancelled sessions are excluded from totals. A student with zero eligible sessions has no percentage.
+- Teachers can correct a mark and provide a reason. The audit trail includes the actor, student and session, timestamp, old and new status, and reason. Cancellation requires a reason and preserves the session. Admins can archive or restore people and subjects without erasing attendance.
+- The target is configurable per subject. The shortage forecast assumes attendance at each upcoming eligible class. Reports and exports use the selected date, roster search, and shortage filters. The student record and teacher report use the same eligibility rules.
+
+Indoor GPS accuracy varies with the device and building. A teacher can use the manual roster when a classroom position is unavailable. Proximity and browser device binding provide limited assurance and cannot establish physical presence independently.
+
+## Database upgrades, backups and recovery
+
+At startup, the app upgrades legacy SQLite databases in one transaction and checks foreign keys. A version-zero database receives a pre-migration copy at `<DB_PATH>.pre-timepulse.sqlite3`. The upgrade keeps existing people, hashed login IDs, subjects, records, and audits. For historical sessions, it reconstructs the roster from the current semester memberships and includes everyone who already had a mark. Past join and leave dates were unavailable in the original schema. Previously issued QR codes are cleared during the upgrade.
+
+Create an online snapshot at a new destination, on a secured volume, and move a copy to protected backup storage:
+
+```powershell
+.\.venv\Scripts\python.exe -m flask --app app backup 'D:\PrivateBackups\attendance-2026-12-01.sqlite3'
 ```
+
+SQLite’s backup API includes committed transactions from the write-ahead log and the command verifies the copy with `integrity_check`. To restore, stop the service, retain the current database and its sidecar files, and copy the verified snapshot to a new database path. Point `DB_PATH` at that file. For migration rollback, pair the pre-migration copy with the previous application version. Attendance written after the snapshot is absent from that copy. Rehearse restoration against an isolated instance and compare counts and a sample report.
+
+The ad hoc command can run while a service is live. Schedule it through your host’s backup tooling, with appropriate access permissions and retention.
+
+## Deploy a single-institution instance
+
+Run the production process behind a trusted HTTPS reverse proxy. Forward the original `Host` and set `X-Forwarded-For` and `X-Forwarded-Proto` at that proxy. Restrict access to the Waitress backend. Configure access logs to omit the query strings on check-in, login and QR routes.
+
+| Setting | Purpose |
+|---|---|
+| `TIMEPULSE_ENV=production` | Starts Waitress, enables secure cookies and HSTS, and restricts the accepted host |
+| `SECRET_KEY` | Persistent random secret, at least 32 characters, supplied by the host secret store |
+| `PUBLIC_URL` | Exact HTTPS origin opened by students and teachers |
+| `INITIAL_ADMIN_PASSWORD` | A 12–256 character password for first initialization or replacement of the original default password during upgrade |
+| `DB_PATH` | SQLite file on persistent local storage with restricted permissions |
+| `SEED_FILE` | Optional path to private initial data |
+| `INSTITUTION_TZ` | IANA time zone for session dates and audit display, default `Asia/Kolkata` |
+| `CLASSROOM_RADIUS_M` | Maximum teacher-to-student distance, default 100 metres |
+| `MAX_ACCURACY_M` | Maximum reported location uncertainty, default 150 metres |
+| `BIND_HOST`, `PORT` | Waitress listen address and port, default `127.0.0.1:5000` |
+| `TRUSTED_PROXY` | Reverse proxy address trusted by Waitress, default `127.0.0.1` |
+
+Start with `.\.venv\Scripts\python.exe app.py`. Remove the initial-password setting from the deployment after initialization. Use `/healthz` with the configured host for the availability check. Phone camera and location access require HTTPS on a real deployment. Verify both on the institution’s devices before opening access.
+
+The current deployment uses one Waitress process and one SQLite database. Short-lived plain-text slip data is held in memory for the issuing administrator’s sign-in and expires after 30 minutes. The database stores the hashed IDs. Plan separate deployments and databases for different institutions.
+
+The legacy PDF renderer uses a limited character repertoire. CSV, Excel and Word exports support Unicode names.
+
+## Verify changes
+
+```powershell
+.\.venv\Scripts\python.exe -m unittest test_app
+.\.venv\Scripts\python.exe -m compileall -q app.py attendance.py database.py exports.py
+```
+
+The browser suite uses a fresh temporary database and a Chromium camera fixture. Install Playwright as an optional test dependency:
+
+```powershell
+.\.venv\Scripts\python.exe -m pip install playwright
+.\.venv\Scripts\python.exe -m playwright install chromium
+.\.venv\Scripts\python.exe browser_checks.py
+```
+
+Set `TIMEPULSE_AXE` to a local axe-core JavaScript file to run automated WCAG A/AA checks. Set `TIMEPULSE_SCREENSHOTS` to a folder to save screenshots made with synthetic accounts. The browser suite runs the role journeys, camera and location check-in, a disconnected live poll, a throttled student connection, and responsive layout checks.
+
+## Project layout
+
+| Path | Responsibility |
+|---|---|
+| `app.py` | HTTP routes, role checks, authentication, check-in and correction workflows |
+| `local_tls.py` | Self-signed SAN TLS certificates for local Wi-Fi HTTPS (`LAN_HTTPS=1`) |
+| `database.py`, `schema.sql`, `migration_001.sql` | SQLite access, transactions, versioned migration and backups |
+| `attendance.py` | Roster snapshots, attendance calculations and trend queries |
+| `exports.py` | CSV, Excel, Word and PDF output |
+| `templates/`, `static/` | Server-rendered interface and first-party browser interactions |
+| `test_app.py`, `browser_checks.py` | Unit, integration, migration and browser tests |
+
+The scanner loads [jsQR 1.4.0](https://github.com/cozmo/jsQR/tree/v1.4.0) locally when opened. The interface uses the local variable [Manrope font](https://github.com/sharanda/manrope). Their licenses are in `static/vendor/`. No frontend build step is required.

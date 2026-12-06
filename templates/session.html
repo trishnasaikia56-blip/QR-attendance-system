@@ -1,71 +1,73 @@
 {% extends "base.html" %}
-{% block title %}{{ cls.subject_name }} - QR Attendance{% endblock %}
+{% from "macros.html" import badge, csrf, icon %}
+{% set page_title = 'Class session' %}
+{% block assets %}{% if cls.active %}<script defer src="{{ url_for('static', filename='live.js') }}"></script>{% endif %}{% endblock %}
 {% block content %}
-<h1>{{ cls.subject_name }} <span class="muted">{{ cls.date }} &middot; started {{ cls.start_time }}</span></h1>
-
-<div class="grid">
-  <div class="card qr-box">
+<a class="back" href="{{ url_for('teacher_page') }}">{{ icon('back') }} My classes</a>
+<header class="page-head">
+  <div><h1>{{ cls.subject_name }}</h1>
+    <p>Session #{{ cls.id }} · {{ cls.date }} · Started at {{ cls.start_time[:5] }}{% if cls.end_time %} · Closed {{ (closed_date ~ ' at ') if closed_date and closed_date != cls.date else 'at ' }}{{ cls.end_time[:5] }}{% endif %}</p></div>
+  {{ badge('Live session','good') if cls.active else badge('Cancelled','warn') if cls.cancel_reason else badge('Completed') }}
+</header>
+<div class="live-layout" {% if cls.active %}data-live-url="{{ url_for('session_live',session_id=cls.id) }}" data-location-url="{{ url_for('session_location',session_id=cls.id) }}"{% endif %}>
+  <div>
+  <section class="panel checkin-panel" aria-labelledby="checkin-title">
+    <header class="panel-head"><div><h2 id="checkin-title">{{ 'Classroom check-in' if cls.active else 'Session summary' }}</h2><p>{{ 'Scan to record attendance' if cls.active and cls.lat is not none else 'Classroom attendance' }}</p></div>{{ icon('scan') }}</header>
     {% if cls.active %}
-      <img id="qr" alt="Attendance QR code" src="{{ url_for('session_qr', session_id=cls.id) }}?t=0">
-      <p class="muted">Students: scan with your phone camera. The code changes every {{ refresh }} seconds.</p>
-      <p class="muted" id="url"></p>
-      <form method="post" action="{{ url_for('end_session', session_id=cls.id) }}"
-            onsubmit="return confirm('End this class? QR codes will stop working.')">
-        <input type="hidden" name="csrf" value="{{ csrf_token }}">
-        <button class="danger">End class</button>
-      </form>
+      <div class="qr-info" id="qr-info" {{ 'hidden' if cls.lat is none }}>
+        <div class="qr-stage"><img id="qr" alt="Live attendance QR code" width="240" height="240" {% if cls.lat is not none %}src="{{ url_for('session_qr',session_id=cls.id) }}"{% endif %}></div>
+        <p>Ask students to scan with their phone camera.</p>
+        <p class="muted">The QR code refreshes every {{ refresh }} seconds.</p>
+        <button type="button" class="subtle small" id="copy-link" disabled>{{ icon('link') }} Copy check-in link</button>
+        <input id="share-link" aria-label="Check-in link" readonly hidden>
+      </div>
+      <div class="panel-body" id="manual-mode" {{ 'hidden' if cls.lat is not none }}>
+        <p class="muted">Record attendance from the roster or set the classroom location to enable QR check-in.</p>
+        <a class="btn subtle" href="{{ url_for('session_location',session_id=cls.id) }}">Enable QR check-in</a>
+      </div>
+      <p class="live-status" id="live-status" role="status">Connecting to the live roster…</p>
+      <div class="panel-body session-actions" id="end-actions">
+        <form method="post" action="{{ url_for('end_session',session_id=cls.id) }}" data-confirm="Finish this class and include its attendance in reports?">{{ csrf(csrf_token) }}<button>Finish session</button></form>
+        <details class="accordion plain"><summary>Cancel this session</summary>
+          <form method="post" action="{{ url_for('end_session',session_id=cls.id) }}" class="form-stack" data-confirm="Cancel this class and exclude it from attendance totals?">{{ csrf(csrf_token) }}
+            <label>Cancellation reason<input name="reason" maxlength="240" required></label>
+            <button class="danger" name="action" value="cancel">Cancel session</button>
+          </form>
+        </details>
+      </div>
     {% else %}
-      <h2>Class ended</h2>
-      <p class="muted">Ended at {{ cls.end_time }}. You can still correct attendance below.</p>
-      <a href="{{ url_for('teacher_page') }}">Back to my classes</a>
+      <div class="panel-body"><p>{{ cls.cancel_reason if cls.cancel_reason else 'This session is included in attendance reports.' }}</p>
+      <a class="btn subtle" href="{{ url_for('report',subject_id=cls.subject_id) }}">View attendance report</a></div>
     {% endif %}
-  </div>
-
-  <div class="card">
-    <h2>Present: <span id="count">0</span></h2>
-    <div class="table-wrap" style="margin:0"><table>
-      <thead><tr><th>Roll</th><th>Name</th><th>Time</th><th>Type</th></tr></thead>
-      <tbody id="rows"></tbody>
-    </table></div>
-    <form class="inline" method="post" action="{{ url_for('manual', session_id=cls.id) }}">
-      <input type="hidden" name="csrf" value="{{ csrf_token }}">
-      <label>Roll number (manual correction) <input name="roll_no" required></label>
-      <button name="action" value="add">Add</button>
-      <button name="action" value="remove" class="ghost">Remove</button>
+  </section>
+  {% if not cls.cancel_reason and roster %}
+  <section class="panel" id="correct" aria-labelledby="correction-title">
+    <header class="panel-head"><div><h2 id="correction-title">Record or correct a mark</h2><p>Changes are recorded in the audit trail.</p></div></header>
+    <form method="post" action="{{ url_for('manual',session_id=cls.id) }}" class="panel-body form-stack">{{ csrf(csrf_token) }}
+      <label>Roll number<input id="roll-input" name="roll_no" list="roster-options" maxlength="20" required>
+        <datalist id="roster-options">{% for r in roster %}<option value="{{ r.roll_no }}">{{ r.name }}</option>{% endfor %}</datalist></label>
+      <label>Attendance status<select name="action">
+        <option value="add">Present</option><option value="late">Late</option><option value="excused">Excused</option>
+        <option value="absent">Absent</option><option value="remove">Clear mark</option>
+      </select></label>
+      <label>Reason<input name="reason" maxlength="240" required></label>
+      <button class="subtle">Save attendance</button>
     </form>
-    <p class="muted">Manual changes are saved in an audit log.</p>
+  </section>
+  {% endif %}
   </div>
+  <section class="panel" aria-labelledby="roster-title">
+    <header class="panel-head"><div><h2 id="roster-title">Session roster</h2><p><strong id="present-count">{{ count }}</strong> present · {{ roster|length }} enrolled</p></div>{{ icon('people') }}</header>
+    <div class="table-wrap" tabindex="0" role="region" aria-labelledby="roster-title">
+      <table><thead><tr><th scope="col">Roll</th><th scope="col">Student</th><th scope="col">Status</th><th scope="col">Time</th>{% if not cls.cancel_reason %}<th scope="col"><span class="sr-only">Edit</span></th>{% endif %}</tr></thead>
+      <tbody>{% for r in roster %}
+        <tr data-roll="{{ r.roll_no }}"><td>{{ r.roll_no }}</td><td><strong>{{ r.name }}</strong></td>
+        <td><span data-roster-status class="badge {{ 'good' if r.status in ('present','manual','late') else 'warn' if r.status == 'absent' or (not r.status and not cls.active and not cls.cancel_reason) else 'neutral' }}">
+          <i aria-hidden="true"></i><span>{{ status_labels.get(r.status,r.status) if r.status else 'Unmarked' if cls.cancel_reason else 'Pending' if cls.active else 'Absent' }}</span></span></td>
+        <td class="nowrap" data-roster-time>{{ r.scan_time[11:] if r.scan_time else '—' }}</td>
+        {% if not cls.cancel_reason %}<td><button class="link-button" type="button" data-edit-roll="{{ r.roll_no }}" aria-label="Edit attendance for {{ r.name }}">Edit</button></td>{% endif %}</tr>
+      {% else %}<tr><td colspan="5" class="empty">No students were enrolled when this session started.</td></tr>{% endfor %}</tbody></table>
+    </div>
+  </section>
 </div>
-
-<script>
-  const liveUrl = {{ url_for('session_live', session_id=cls.id)|tojson }};
-  const qrUrl = {{ url_for('session_qr', session_id=cls.id)|tojson }};
-  const isActive = {{ 'true' if cls.active else 'false' }};
-  let lastUrl = null;
-
-  function cell(text) { const td = document.createElement('td'); td.textContent = text; return td; }
-
-  async function refresh() {
-    try {
-      const r = await fetch(liveUrl, { cache: 'no-store' });
-      if (!r.ok) return;
-      const d = await r.json();
-      document.getElementById('count').textContent = d.count;
-      const tbody = document.getElementById('rows');
-      tbody.replaceChildren();
-      for (const s of d.students) {
-        const tr = document.createElement('tr');
-        tr.append(cell(s.roll_no), cell(s.name), cell(s.scan_time.slice(11)), cell(s.status));
-        tbody.appendChild(tr);
-      }
-      if (d.active && d.url && d.url !== lastUrl) {
-        lastUrl = d.url;
-        document.getElementById('qr').src = qrUrl + '?t=' + Date.now();
-        document.getElementById('url').textContent = d.url;
-      }
-    } catch (e) { /* network hiccup: try again on the next tick */ }
-  }
-  refresh();
-  setInterval(refresh, 3000);
-</script>
 {% endblock %}

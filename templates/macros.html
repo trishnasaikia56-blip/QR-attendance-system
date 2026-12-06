@@ -1,6 +1,72 @@
-{# Four download buttons for one export. Use: {{ downloads('report', subject_id=3) }} #}
+{% macro icon(name) %}
+<span aria-hidden="true" class="ico i-{{ name }}"><i></i></span>
+{% endmacro %}
+
+{% macro csrf(value) %}
+<input type="hidden" name="csrf" value="{{ value }}">
+{% endmacro %}
+
 {% macro downloads(endpoint) %}
+<div class="actions">
   {% for code, label in [("pdf", "PDF"), ("docx", "Word"), ("xlsx", "Excel"), ("csv", "CSV")] %}
-    <a class="btn ghost" href="{{ url_for(endpoint, format=code, **kwargs) }}">{{ label }}</a>
+    <a class="btn subtle small" href="{{ url_for(endpoint, format=code, **kwargs) }}">{{ label }}</a>
   {% endfor %}
+</div>
+{% endmacro %}
+
+{% macro badge(text, tone='neutral') %}
+<span class="badge {{ tone }}"><i aria-hidden="true"></i>{{ text }}</span>
+{% endmacro %}
+
+{% macro stat(label, value, description, glyph='overview') %}
+<div class="stat">
+  <span class="stat-icon">{{ icon(glyph) }}</span>
+  <span>{{ label }}</span>
+  <strong>{{ value }}</strong>
+  <small>{{ description }}</small>
+</div>
+{% endmacro %}
+
+{% macro trend(series, overall) %}
+<section class="panel trend" aria-labelledby="trend-title">
+  <header class="trend-head">
+    <div><h2 id="trend-title">Attendance trend</h2>
+      <p>{{ series[0].date.strftime('%d %b') }} – {{ series[-1].date.strftime('%d %b %Y') }}</p></div>
+    <div class="trend-total"><strong>{{ (overall.percent ~ '%') if overall.percent is not none else '—' }}</strong>
+      <small>{{ overall.attended }} of {{ overall.total }} eligible marks</small></div>
+  </header>
+  {% if overall.total %}
+  <div class="chart">
+    <div class="chart-axis" aria-hidden="true"><span>100%</span><span>75%</span><span>50%</span><span>25%</span><span>0%</span></div>
+    <div class="chart-days">
+      {% for d in series %}
+      <div class="chart-day" title="{{ d.date.strftime('%d %b') }} · {{ d.attended }}/{{ d.total }} attended · {{ d.classes }} completed">
+        {% if d.percent is not none %}<div class="chart-track"><progress max="100" value="{{ d.percent }}" aria-label="{{ d.date.strftime('%d %b') }}, {{ d.percent }} percent">{{ d.percent }}%</progress></div>
+        {% else %}<div class="chart-track no-point" aria-hidden="true"></div>{% endif %}
+        <small aria-hidden="true">{{ d.date.day if loop.index0 is even or loop.last else ' ' }}</small>
+      </div>
+      {% endfor %}
+    </div>
+  </div>
+  {% else %}
+  <p class="chart-empty">Attendance appears here after a session with an eligible roster is completed.</p>
+  {% endif %}
+</section>
+{% endmacro %}
+
+{% macro recent_sessions(recent, role) %}
+<section class="panel" aria-labelledby="activity-title">
+  <header class="panel-head"><h2 id="activity-title">Recent sessions</h2>{{ icon('history') }}</header>
+  <div class="table-wrap" tabindex="0" role="region" aria-labelledby="activity-title">
+    <table><thead><tr><th scope="col">Subject</th><th scope="col">Date</th><th scope="col">Present</th><th scope="col">Status</th><th scope="col"><span class="sr-only">Open</span></th></tr></thead>
+    <tbody>
+    {% for r in recent %}<tr>
+      <td><strong>{{ r.subject_name }}</strong>{% if role == 'admin' %}<small class="subtext">{{ r.teacher_name }}</small>{% endif %}</td>
+      <td class="nowrap">{{ r.date }}<small class="subtext">{{ r.start_time[:5] }}</small></td><td>{{ r.present }}</td>
+      <td>{{ badge('Live', 'good') if r.active else badge('Cancelled', 'warn') if r.cancel_reason else badge('Completed') }}</td>
+      <td><a class="table-link" href="{{ url_for('session_page',session_id=r.id) if role == 'teacher' else url_for('report',subject_id=r.subject_id) }}">{{ 'Open' if role == 'teacher' else 'Report' }} <span aria-hidden="true">↗</span></a></td>
+    </tr>{% else %}<tr><td class="empty" colspan="5">No sessions yet.</td></tr>{% endfor %}
+    </tbody></table>
+  </div>
+</section>
 {% endmacro %}

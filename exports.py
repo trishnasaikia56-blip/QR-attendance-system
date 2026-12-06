@@ -28,7 +28,7 @@ def clean(value):
 
 def guard(value):
     """Stop spreadsheet formula injection when a CSV is opened in Excel."""
-    if isinstance(value, str) and value[:1] in ("=", "+", "-", "@"):
+    if isinstance(value, str) and value.lstrip("\ufeff \t\r\n")[:1] in ("=", "+", "-", "@"):
         return "'" + value
     return value
 
@@ -285,7 +285,7 @@ class _Pdf:
                 "<< /F1 3 0 R /F2 4 0 R /F3 5 0 R >> >> /Contents %d 0 R >>"
                 % (w, h, 6 + 2 * i)).encode()
         info_id = 6 + 2 * n
-        objs[info_id] = b"<< /Title (%s) /Producer (QR Attendance) >>" % _pdf_text(title)
+        objs[info_id] = b"<< /Title (%s) /Producer (College Attendance) >>" % _pdf_text(title)
         out = bytearray(b"%PDF-1.4\n%\xe2\xe3\xcf\xd3\n")
         offsets = {}
         for num in sorted(objs):

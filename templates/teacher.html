@@ -1,40 +1,39 @@
 {% extends "base.html" %}
-{% from "macros.html" import downloads %}
-{% block title %}Teacher - QR Attendance{% endblock %}
+{% from "macros.html" import badge, csrf, downloads, icon, trend, recent_sessions %}
+{% set page_title = 'My classes' %}
 {% block content %}
-<h1>My classes</h1>
-<div class="grid">
-  {% for s in subjects %}
-  <div class="card">
-    <h2>{{ s.name }}</h2>
-    <p class="muted">Semester {{ s.semester }}</p>
-    {% if s.active_id %}
-      <a class="btn" href="{{ url_for('session_page', session_id=s.active_id) }}">Open running class</a>
-    {% else %}
-      <form method="post" action="{{ url_for('start_session', subject_id=s.id) }}">
-        <input type="hidden" name="csrf" value="{{ csrf_token }}">
-        <button style="width:100%">Start class</button>
-      </form>
-    {% endif %}
-    <a href="{{ url_for('report', subject_id=s.id) }}">Attendance report and downloads</a>
-  </div>
-  {% else %}
-  <p>No subjects are assigned to you yet. Ask the admin.</p>
-  {% endfor %}
+<header class="page-head">
+  <h1>My classes</h1>
+  {% if subjects %}<a class="btn" href="#subjects">{{ icon('scan') }} Take attendance</a>{% endif %}
+</header>
+<div class="overview-grid">
+  {{ trend(series, overall) }}
+  <section class="panel shortcuts" aria-labelledby="teacher-tools">
+    <header class="panel-head"><h2 id="teacher-tools">Classroom tools</h2></header>
+    <a class="shortcut" href="#subjects"><span class="stat-icon">{{ icon('book') }}</span><span><strong>{{ subjects|length }} assigned subjects</strong><small>Open a class or view its report</small></span><span aria-hidden="true">↓</span></a>
+    <div class="shortcut"><span class="stat-icon">{{ icon('people') }}</span><span><strong>Download student roster</strong><small>Students in your assigned cohorts</small></span></div>
+    <div class="shortcut-actions">{{ downloads('export_students') }}</div>
+  </section>
 </div>
-
-<h2>Student list</h2>
-<p class="btns">{{ downloads('export_students') }}</p>
-
-<h2>Recent classes</h2>
-<div class="table-wrap"><table>
-  <tr><th>Subject</th><th>Date</th><th>Start</th><th>Present</th><th>Status</th><th></th></tr>
-  {% for r in recent %}
-  <tr>
-    <td>{{ r.subject_name }}</td><td>{{ r.date }}</td><td>{{ r.start_time }}</td>
-    <td>{{ r.present }}</td><td>{{ 'running' if r.active else 'ended' }}</td>
-    <td><a href="{{ url_for('session_page', session_id=r.id) }}">Open</a></td>
-  </tr>
-  {% else %}<tr><td colspan="6">No classes yet.</td></tr>{% endfor %}
-</table></div>
+<section class="panel" id="subjects" aria-labelledby="subjects-title">
+  <header class="panel-head"><h2 id="subjects-title">Assigned subjects</h2>{{ icon('book') }}</header>
+  {% for s in subjects %}
+  <div class="subject-row">
+    <span class="stat-icon">{{ icon('book') }}</span>
+    <div class="subject-title"><strong>{{ s.name }}</strong><small>{{ s.course or 'All courses' }} · Semester {{ s.semester }} · {{ s.enrolled }} enrolled</small></div>
+    {% if s.active_id %}{{ badge('Live', 'good') }}{% endif %}
+    <div class="actions">
+      <a class="btn subtle small" href="{{ url_for('report', subject_id=s.id) }}">Attendance report</a>
+      {% if s.active_id %}
+      <a class="btn small" href="{{ url_for('session_page', session_id=s.active_id) }}">Open live class</a>
+      {% else %}
+      <form method="post" action="{{ url_for('start_session', subject_id=s.id) }}">{{ csrf(csrf_token) }}
+        <input type="hidden" name="request_id" value="{{ request_id }}"><button class="small">Start class {{ icon('arrow') }}</button>
+      </form>
+      {% endif %}
+    </div>
+  </div>
+  {% else %}<p class="empty">No subjects are assigned to you yet. Contact your administrator.</p>{% endfor %}
+</section>
+{{ recent_sessions(recent, 'teacher') }}
 {% endblock %}

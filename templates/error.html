@@ -1,8 +1,10 @@
 {% extends "base.html" %}
+{% from "macros.html" import icon %}
+{% set page_title = name %}
 {% block content %}
-<div class="result bad">
-  <h1>{{ code }} &ndash; {{ name }}</h1>
-  <p>{{ description }}</p>
-  <p><a class="btn" href="{{ url_for('home') }}">Go to home</a></p>
-</div>
+<section class="panel task-panel">
+  <span class="task-icon">{{ icon('alert') }}</span>
+  <h1>{{ name }}</h1><p class="lede">{{ description }}</p>
+  <a class="btn" href="{{ url_for('home') }}">{{ icon('back') }} Return to workspace</a>
+</section>
 {% endblock %}

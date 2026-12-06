@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+{% from "macros.html" import icon %}
+{% set page_title = 'Audit trail' %}
+{% set labels = {'present':'Scanned','manual':'Present','late':'Late','excused':'Excused','absent':'Absent'} %}
+{% block content %}
+<header class="page-head"><h1>Audit trail</h1></header>
+<section class="panel" aria-labelledby="audit-events">
+  <header class="panel-head"><div><h2 id="audit-events">Attendance changes</h2><p>Newest changes first · Institution time</p></div>{{ icon('history') }}</header>
+  <div class="table-wrap" tabindex="0" role="region" aria-labelledby="audit-events">
+    <table><thead><tr><th scope="col">When</th><th scope="col">Session</th><th scope="col">Changed by</th><th scope="col">Student</th><th scope="col">Change</th><th scope="col">Reason</th></tr></thead>
+    <tbody>{% for r in rows %}<tr>
+      <td class="nowrap">{{ r.at[:10] }}<small class="subtext">{{ r.at[11:] }}</small></td><td>{{ r.subject_name or 'Session' }} #{{ r.session_id }}</td>
+      <td>{{ r.actor_name or ('User #' ~ r.teacher_id) }}</td><td>{{ r.student_name or ('#' ~ r.student_id if r.student_id else '—') }}</td>
+      <td>{% if r.action == 'cancel_session' %}Session cancelled
+      {% elif r.before_status or r.after_status %}{{ labels.get(r.before_status,'Unmarked') }} → {{ labels.get(r.after_status,'Unmarked') }}
+      {% else %}{{ r.action|replace('_',' ')|capitalize }}{% endif %}</td><td>{{ r.reason or '—' }}</td>
+    </tr>{% else %}<tr><td class="empty" colspan="6">No attendance changes have been recorded.</td></tr>{% endfor %}</tbody></table>
+  </div>
+  {% if more %}<div class="panel-body"><a class="btn subtle small" href="{{ url_for('admin_audit',before=rows[-1].id) }}">Older changes</a></div>{% endif %}
+</section>
+{% endblock %}

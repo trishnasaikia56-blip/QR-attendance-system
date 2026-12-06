@@ -1,10 +1,14 @@
 {% extends "base.html" %}
-{% block title %}Attendance - QR Attendance{% endblock %}
+{% from "macros.html" import icon %}
+{% set page_title = 'Check-in result' %}
 {% block content %}
-<div class="result {{ 'ok' if ok else 'bad' }}">
-  <div class="big">{{ '✅' if ok else '⚠️' }}</div>
-  <h1>{{ 'Done!' if ok else 'Not marked' }}</h1>
-  <p>{{ message }}</p>
-  <p><a class="btn" href="{{ url_for('student_page') }}">My attendance</a></p>
-</div>
+<section class="panel task-panel">
+  <span class="task-icon {{ 'success' if ok else 'problem' }}">{{ icon('check' if ok else 'alert') }}</span>
+  <h1>{{ 'You’re checked in' if ok else 'Check-in incomplete' }}</h1>
+  <p class="lede">{{ message }}</p>
+  <div class="actions">
+    {% if not ok %}<a class="btn" href="{{ url_for('scan') }}">{{ icon('scan') }} Scan again</a>{% endif %}
+    <a class="btn {{ 'subtle' if not ok }}" href="{{ url_for('student_page') }}">My attendance {{ icon('arrow') }}</a>
+  </div>
+</section>
 {% endblock %}
